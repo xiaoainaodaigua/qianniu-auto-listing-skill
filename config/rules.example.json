@@ -1,0 +1,28 @@
+{
+  "listingEntries": [
+    {
+      "leafId": "50008881",
+      "categoryLabel": "文胸",
+      "brand": "REPLACE_WITH_BRAND_NAME",
+      "observed": true,
+      "evidence": "Verified category leaf and brand dropdown in Qianniu publish form"
+    }
+  ],
+  "overrides": {
+    "EXAMPLE_STYLE": {
+      "price": 298,
+      "title": "REPLACE_WITH_OPTIONAL_TITLE_OVERRIDE",
+      "season": "2026年秋季",
+      "shoulder": "固定双肩带",
+      "detail": "一片式",
+      "cup": "全罩杯",
+      "mall": "是",
+      "functions": [
+        "无痕"
+      ],
+      "colorFiles": {
+        "黑色": "颜色图/1.jpg"
+      }
+    }
+  }
+}

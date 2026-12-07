@@ -1,0 +1,33 @@
+{
+  "qianniuStyle": "REPLACE_WITH_STYLE_CODE",
+  "erpQueryStyle": "REPLACE_WITH_STYLE_CODE",
+  "packMode": "single",
+  "price": 298,
+  "primaryPackDir": "D:\\REPLACE_WITH_IMAGE_PACK_ROOT\\STYLE_CODE\\STYLE_PACK",
+  "parentStyleDir": "D:\\REPLACE_WITH_IMAGE_PACK_ROOT\\STYLE_CODE",
+  "feishuWashLabelPath": null,
+  "detailCopyText": "",
+  "feishuRecord": {
+    "款号": "REPLACE_WITH_STYLE_CODE",
+    "×产品名": "REPLACE_WITH_PRODUCT_NAME",
+    "×材质": "95%棉，5%氨纶",
+    "×尺码": "M/L/XL/XXL",
+    "卖点": "无钢圈 聚拢",
+    "零售价": 298
+  },
+  "imagePackSizeData": {
+    "rows": [
+      {
+        "size": "M",
+        "cup": "75ABC",
+        "underbustCm": 75
+      },
+      {
+        "size": "L",
+        "cup": "80ABC",
+        "underbustCm": 80
+      }
+    ]
+  },
+  "overrides": {}
+}

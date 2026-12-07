@@ -1,0 +1,60 @@
+{
+  "store": "REPLACE_WITH_STORE_NAME",
+  "brand": "REPLACE_WITH_BRAND_NAME",
+  "category": {
+    "name": "文胸",
+    "id": "50008881"
+  },
+  "erp": {
+    "warehouse": "REPLACE_WITH_WAREHOUSE_NAME",
+    "warehouseSuffix": "（本仓）",
+    "maxAgeSeconds": 180
+  },
+  "feishu": {
+    "profile": "REPLACE_WITH_LARK_PROFILE",
+    "base": "REPLACE_WITH_FEISHU_BASE_TOKEN",
+    "table": "REPLACE_WITH_FEISHU_MAIN_TABLE_ID",
+    "archiveTable": "REPLACE_WITH_FEISHU_ARCHIVE_TABLE_ID",
+    "view": "REPLACE_WITH_FEISHU_VIEW_ID",
+    "fields": {
+      "style": "REPLACE_WITH_STYLE_FIELD_ID",
+      "shop": "REPLACE_WITH_SHOP_FIELD_ID",
+      "extract": "REPLACE_WITH_EXTRACT_FIELD_ID",
+      "pending": "REPLACE_WITH_PENDING_FIELD_ID"
+    }
+  },
+  "imageRoots": [
+    "D:\\REPLACE_WITH_IMAGE_PACK_ROOT"
+  ],
+  "storeDefaults": {
+    "brand": "REPLACE_WITH_BRAND_NAME",
+    "mall": "是",
+    "requiredBraDefaults": {
+      "wire": "无",
+      "cup": "全罩杯",
+      "shoulder": "固定双肩带",
+      "detail": [
+        "一片式"
+      ],
+      "functions": [
+        "无痕"
+      ],
+      "mall": "是"
+    },
+    "certificate": {
+      "name": "REPLACE_WITH_CERTIFICATE_FILENAME.png",
+      "id": "REPLACE_WITH_MATERIAL_CENTER_IMAGE_ID",
+      "key": "img.alicdn.com/imgextra/REPLACE_WITH_CERTIFICATE_CDN_KEY.png",
+      "source": "store-default-certificate"
+    },
+    "assetFallback": {
+      "allowParentStyleFallback": true,
+      "ignoreRawPatterns": [
+        "^0U4A",
+        "^IMG_",
+        "^DSC",
+        "^_MG_"
+      ]
+    }
+  }
+}
