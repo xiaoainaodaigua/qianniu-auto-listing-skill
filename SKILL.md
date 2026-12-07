@@ -16,12 +16,22 @@ description: >-
    - 复制 `config/store-profile.example.json` → `config/store-profile.json`
    - 复制 `config/rules.example.json` → `config/rules.json`
    - 按 [首次配置与脱敏清单](references/setup-and-config.md) 填入你的店铺名、品牌、ERP 仓储名、飞书表结构、本地图包根目录及店铺默认合格证信息。
-   - 运行配置预检（全部占位符替换完毕后才会返回 `ok: true`）：
+   - 运行配置预检（全部占位符替换完毕后才会返回 `ok: true`；Windows PowerShell 5.1 与 PowerShell 7 均已兼容）：
      ```powershell
-     pwsh -File scripts/run-listing.ps1 -ValidateOnly
+     powershell -NoProfile -File scripts/run-listing.ps1 -ValidateOnly
+     # 或使用 PowerShell 7：pwsh -File scripts/run-listing.ps1 -ValidateOnly
      ```
-2. **准备单款试填参数**
+2. **准备单款试填参数（飞书或本地表格二选一）**
    - 复制 `config/listing-params.example.json` → `config/listing-params.json`（或按款号单独命名），填入 `qianniuStyle`、`primaryPackDir`、`feishuRecord` 与尺码表数据。
+   - **无飞书权限 / 走本地表格时**：在 `config/store-profile.json` 中将 `"feishu": null`，并用 `sheet-to-params.mjs` 生成模板与参数文件：
+     ```powershell
+     node scripts/sheet-to-params.mjs --init-template config/local-sheet.csv
+     node scripts/sheet-to-params.mjs --input config/local-sheet.csv --style ST001 --out config/listing-params.json
+     ```
+   - 先用只读探测脚本检查款号图包是否有多版本目录、噪声图或纯数字颜色图：
+     ```powershell
+     node scripts/probe-pack.mjs --dir "D:\REPLACE_WITH_IMAGE_PACK_ROOT\ST001"
+     ```
    - 参数文件也可先用 `validate-config.mjs` 单独校验：
      ```powershell
      node scripts/validate-config.mjs --params config/listing-params.json
@@ -29,16 +39,23 @@ description: >-
 3. **启动试填 / 分段暂停 / 断点续跑**
    - 完整试填（不保存商品，结束后保留浏览器页面供人工核对）：
      ```powershell
-     pwsh -File scripts/run-listing.ps1 -ParamsFile config/listing-params.json
+     powershell -NoProfile -File scripts/run-listing.ps1 -ParamsFile config/listing-params.json
      ```
    - 在指定阶段暂停（如 `attributes_filled`）：
      ```powershell
-     pwsh -File scripts/run-listing.ps1 -ParamsFile config/listing-params.json -StopAfterStage attributes_filled
+     powershell -NoProfile -File scripts/run-listing.ps1 -ParamsFile config/listing-params.json -StopAfterStage attributes_filled
      ```
    - 中断后按原 `runId` 断点续跑（自动复用已拉取的 ERP 库存、Spec 与已上传素材）：
      ```powershell
-     pwsh -File scripts/run-listing.ps1 -ParamsFile config/listing-params.json -ResumeRunId <12位runId>
+     powershell -NoProfile -File scripts/run-listing.ps1 -ParamsFile config/listing-params.json -ResumeRunId <12位runId>
      ```
+
+## 开跑前 4 项核对清单
+
+1. **确认 ERP 本仓有库存行**：先确认目标款号在聚水潭目标仓储存在库存行（无行会直接抛出 `ENGINE_ERP_NO_ROWS`）。
+2. **先探测图包并选定单一版本**：运行 `node scripts/probe-pack.mjs --dir <款号目录>`；若提示 `multiVersionWarning: true`，必须在 `primaryPackDir` 中显式选定单一版本子目录，禁止跨版本混图。
+3. **核对 ERP 颜色名与颜色图映射**：若颜色图目录内为纯数字或无颜色命名文件，必须在 `overrides.colorFiles` 中逐一显式映射。
+4. **确认平台必填项就绪**：核对尺码表（`imagePackSizeData`）、上市年份季节（`overrides.season`）、标题（已自动去重品牌前缀）与卖点已填入。
 
 ## 自动登录与凭据安全（千牛 + 聚水潭 ERP）
 

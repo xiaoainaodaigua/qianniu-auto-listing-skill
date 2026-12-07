@@ -282,6 +282,49 @@ function resolveDetailFiles(primaryPackDir,explicitFiles){
 }
 
 /**
+ * Read-only static preflight for local image pack and explicit overrides before opening browser spaces.
+ */
+export function preflightStaticAssets({
+  primaryPackDir,
+  main11Files=null,
+  main34Files=null,
+  detailFiles=null,
+  colorFiles=null,
+}={}){
+  requireGate(typeof primaryPackDir==='string'&&fs.existsSync(primaryPackDir),'ASSET_PRIMARY_PACK_MISSING',[primaryPackDir]);
+  const resolveExplicit=rel=>path.isAbsolute(rel)?rel:path.join(primaryPackDir,rel);
+  if(Array.isArray(main11Files)&&main11Files.length){
+    for(const rel of main11Files){
+      const p=resolveExplicit(rel);
+      requireGate(fs.existsSync(p),'ASSET_OVERRIDE_FILE_MISSING',[p]);
+    }
+  }
+  const m11=resolveMain11(primaryPackDir,main11Files);
+  requireGate(m11.length>0,'MAIN11_IMAGES_NOT_FOUND',[primaryPackDir]);
+  if(Array.isArray(main34Files)&&main34Files.length){
+    for(const rel of main34Files){
+      const p=resolveExplicit(rel);
+      requireGate(fs.existsSync(p),'ASSET_OVERRIDE_FILE_MISSING',[p]);
+    }
+  }
+  if(Array.isArray(detailFiles)&&detailFiles.length){
+    for(const rel of detailFiles){
+      const p=resolveExplicit(rel);
+      requireGate(fs.existsSync(p),'ASSET_OVERRIDE_FILE_MISSING',[p]);
+    }
+  }
+  const details=resolveDetailFiles(primaryPackDir,detailFiles);
+  if(colorFiles&&typeof colorFiles==='object'&&!Array.isArray(colorFiles)){
+    for(const rel of Object.values(colorFiles)){
+      if(!rel)continue;
+      const p=resolveExplicit(rel);
+      requireGate(fs.existsSync(p),'ASSET_OVERRIDE_FILE_MISSING',[p]);
+    }
+  }
+  return {ok:true,counts:{main11:m11.length,detail:details.length}};
+}
+
+/**
  * Resolve & stage all local + fallback assets for any style without hardcoded style rules.
  */
 export function resolveStyleAssets({

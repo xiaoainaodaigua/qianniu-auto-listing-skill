@@ -378,7 +378,10 @@ export function buildListingSpec({
 
   const finalPrice=Number(price??overrides.price??normalized.salePrice??normalized.tagPrice);
   if(!Number.isFinite(finalPrice)||finalPrice<=0)throw new Error('SPEC_PRICE_REQUIRED');
-  const finalTitle=title||overrides.title||normalized.recommendedTitle||`${brand}${normalized.productName||style}`;
+  const rawName=String(normalized.productName||style||'').trim();
+  const brandTrim=String(brand||'').trim();
+  const fallbackTitle=brandTrim&&rawName.toLowerCase().startsWith(brandTrim.toLowerCase())?rawName:`${brandTrim}${rawName}`;
+  const finalTitle=title||overrides.title||normalized.recommendedTitle||fallbackTitle;
   const finalShoppingTitle=(shoppingTitle||overrides.shoppingTitle||normalized.guideTitle||finalTitle).slice(0,20);
 
   return {

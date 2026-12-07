@@ -3,7 +3,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {CATEGORY_URL,MATERIAL_URL,ERP_URL,exactUnsubmittedListing} from './v3-ego-bootstrap.mjs';
-import {resolveStyleAssets} from './v3-asset-resolver.mjs';
+import {resolveStyleAssets,preflightStaticAssets} from './v3-asset-resolver.mjs';
 import {readUnifiedErpStock} from './v3-erp-stock-unified.mjs';
 import {buildListingSpec} from './v3-spec-builder.mjs';
 import {executeListingSpecOnOpenPages,scopedPaths,readCheckpoint,writeCheckpoint} from './v3-listing-engine.mjs';
@@ -66,6 +66,16 @@ export async function runUniversalListingFromParams(api,{
 
   const existingCp=resumeRunId?readCheckpoint(paths.checkpointFile):null;
   if(resumeRunId&&!existingCp)throw new Error('ENGINE_RESUME_CHECKPOINT_MISSING:'+resumeRunId);
+  const mergedOverrides={...(RULES.overrides?.[qianniuStyle]||{}),...(overrides||{})};
+  if(!(existingCp&&fs.existsSync(paths.specFile))){
+    preflightStaticAssets({
+      primaryPackDir,
+      main11Files:mergedOverrides.main11Files||null,
+      main34Files:mergedOverrides.main34Files||null,
+      detailFiles:mergedOverrides.detailFiles||null,
+      colorFiles:mergedOverrides.colorFiles||null,
+    });
+  }
 
   const date=new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Shanghai'}).format(new Date());
   let spaceName=existingCp?.spaceName||`${qianniuStyle} ${packMode==='single'?'单件':'组合'}试填 ${date} ${effectiveRunId}`;
@@ -139,7 +149,6 @@ export async function runUniversalListingFromParams(api,{
       spec=JSON.parse(fs.readFileSync(paths.specFile,'utf8'));
       console.log(JSON.stringify({stage:'specReused',specFile:paths.specFile}));
     }else{
-      const mergedOverrides={...(RULES.overrides?.[qianniuStyle]||{}),...(overrides||{})};
       const expectedColors=[...new Set(erpStock.rows.map(r=>r.color))];
       const resolvedAssets=resolveStyleAssets({
         style:qianniuStyle,
@@ -147,6 +156,9 @@ export async function runUniversalListingFromParams(api,{
         parentStyleDir:parentStyleDir||path.dirname(primaryPackDir),
         expectedColors,
         colorFiles:mergedOverrides.colorFiles||null,
+        main11Files:mergedOverrides.main11Files||null,
+        main34Files:mergedOverrides.main34Files||null,
+        detailFiles:mergedOverrides.detailFiles||null,
         feishuWashLabelPath,
         storeDefaults:RULES.storeDefaults,
         runId:fullRunId,

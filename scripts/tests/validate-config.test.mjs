@@ -42,3 +42,20 @@ test('validateSkillConfig passes for complete valid profile, rules, and params',
     fs.rmSync(tmp,{recursive:true,force:true});
   }
 });
+
+test('validateSkillConfig allows feishu: null for local-sheet workflows',()=>{
+  const profile={
+    store:'示例旗舰店',
+    brand:'示例品牌',
+    category:{name:'文胸',id:'50008881'},
+    erp:{warehouse:'示例仓储公司',warehouseSuffix:'（本仓）'},
+    feishu:null,
+    storeDefaults:{
+      brand:'示例品牌',
+      certificate:{name:'cert.png',key:'img.alicdn.com/imgextra/sample/cert.png'},
+    },
+  };
+  const res=validateSkillConfig({profile,rules:{},offline:true});
+  assert.equal(res.ok,true);
+  assert.equal(res.errors.length,0);
+});

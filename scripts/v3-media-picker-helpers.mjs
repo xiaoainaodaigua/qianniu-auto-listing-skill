@@ -104,7 +104,7 @@ export function inspectPhotoFrames(){
   const legacy=[],modern=[];
   for(const e of frames)try{
     const u=new URL(e.src);
-    if(u.origin==='https://sucai.wangpu.taobao.com'&&u.pathname==='/select.htm'&&e.closest('.tmall-o-images-media-popup'))legacy.push(e);
+    if(u.origin==='https://sucai.wangpu.taobao.com'&&u.pathname==='/select.htm')legacy.push(e);
     if(u.origin==='https://market.m.taobao.com'&&u.pathname==='/app/crs-qn/sucai-selector-ng/index')modern.push(e);
   }catch{}
   const warning=[...document.querySelectorAll('[role=dialog],[role=alertdialog],[aria-modal="true"],.nc_scale,.geetest_slider,.yidun_slider')].some(e=>{

@@ -12,3 +12,5 @@
    连续 `p.fill` 偶发丢失单个单元格的值。`v3-size-chart-universal.mjs` 在首次读回后，若发现仍有空单元格且无表单报错，会自动对剩余空格补填一次并 `Tab` 触发校验后再读回。
 6. **单选框与已存尺码表的必填审计**：
    `auditRequiredBlankInDom` 已兼容 `input[type=radio]:checked`、`input[type=checkbox]:checked` 以及 `#sell-field-sizeMapping` 的已保存状态（`修改尺码表` / `已设置`），避免产生误报。
+7. **旧版图片空间选择器（`sucai.wangpu.taobao.com/select.htm`）识别与幂等红线**：
+   `inspectPhotoFrames` 已按可见 iframe URL 识别旧版选择器，不再强依赖 `.tmall-o-images-media-popup` 外层容器，避免误判未打开而二次点击按钮把弹窗关掉。同时，合格证幂等检查仍严格要求槽位中现有图片的规范化 URL 与预期 `prior.key` 一致，**严禁把槽位中的任意图片当作已绑定**，以免混入错误款号的合格证。

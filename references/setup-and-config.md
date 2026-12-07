@@ -19,7 +19,7 @@
    - `brand` & `storeDefaults.brand`：品牌下拉选项名称。
    - `category`：类目名与叶子类目 `id`（默认文胸 `50008881`）。
    - `erp.warehouse` & `erp.warehouseSuffix`：聚水潭分仓页面中的仓储主体名及后缀（如 `（本仓）`）。
-   - `feishu`：仅当使用飞书自动拉取时填写 `profile`、`base`、`table`、`archiveTable`、`view` 和各字段 `fld*` ID。
+   - `feishu`：仅当使用飞书自动拉取时填写 `profile`、`base`、`table`、`archiveTable`、`view` 和各字段 `fld*` ID；**无飞书权限或改用本地表格时直接设为 `null`**（`validate-config.mjs` 与引擎均原生支持 `feishu: null`）。
    - `imageRoots`：本地图包根目录数组。
    - `storeDefaults.requiredBraDefaults`：必填 `*` 属性在无法从数据源匹配时的兜底默认值。
    - `storeDefaults.certificate`：店铺图片空间里的默认合格证/吊牌文件 `name`、`id`、`key`（CDN 路径 `img.alicdn.com/imgextra/...`）。
@@ -37,11 +37,27 @@
 
 ## 2.5 图包目录与命名约定
 
-`v3-asset-resolver.mjs` 按以下顺序扫描 `primaryPackDir`（并支持向 `parentStyleDir` 同级子包兜底透明底/白底/洗水唛）：
-- **1:1 主图（最多 5 张）**：`主图/改`、`主图1/800`、`主图/800`、`800`、`主图1`、`主图`（文件名支持 `1..5` 或 `主图1..主图5`）。
-- **3:4 竖版主图（0–5 张）**：`主图1/3.4`、`主图/3.4`、`主图1/3-4`、`主图/3-4`、`3.4`、`主图1`、`主图/改`、`主图`。
-- **SKU 颜色图**：`颜色图/`、`sku/`、`SKU/` 下按 `<颜色名>.<ext>` 命名（或在 `overrides.colorFiles` 显式映射）。
-- **详情页长图**：`改/images`、`images`、`详情页`、`详情`、`宝贝详情`（按末尾数字排序，超长图自动切分）。
+先用只读探测脚本排查多版本目录、噪声图（相机原片/副本/微信图片/截图）和纯数字颜色图：
+```powershell
+node scripts/probe-pack.mjs --dir "D:\REPLACE_WITH_IMAGE_PACK_ROOT\ST001"
+```
+
+`v3-asset-resolver.mjs` 按以下顺序扫描 `primaryPackDir`（并支持向 `parentStyleDir` 同级子包兜底透明底/白底/洗水唛），也可通过 `overrides` 显式覆盖：
+- **1:1 主图（最多 5 张）**：`主图/改`、`主图1/800`、`主图/800`、`800`、`主图1`、`主图`（文件名支持 `1..5` 或 `主图1..主图5`；可用 `overrides.main11Files` 显式指定）。
+- **3:4 竖版主图（0–5 张）**：`主图1/3.4`、`主图/3.4`、`主图1/3-4`、`主图/3-4`、`3.4`、`主图1`、`主图/改`、`主图`（可用 `overrides.main34Files` 显式指定）。
+- **SKU 颜色图**：`颜色图/`、`sku/`、`SKU/` 下按 `<颜色名>.<ext>` 命名（无颜色命名时必须在 `overrides.colorFiles` 显式映射）。
+- **详情页长图**：`改/images`、`images`、`详情页`、`详情`、`宝贝详情`（按末尾数字排序，超长图自动切分；可用 `overrides.detailFiles` 显式指定）。
+
+## 2.6 本地表格转参（无飞书场景）
+
+若不通过飞书拉取，可用内置零依赖脚本生成 CSV 模板并转换为 `listing-params.json`：
+```powershell
+# 生成带 BOM 的标准 CSV 模板
+node scripts/sheet-to-params.mjs --init-template config/local-sheet.csv
+
+# 按款号（或 --row 行号）导出 listing-params.json
+node scripts/sheet-to-params.mjs --input config/local-sheet.csv --style ST001 --out config/listing-params.json
+```
 
 ## 3. 运行配置校验
 

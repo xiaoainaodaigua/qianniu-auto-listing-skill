@@ -11,6 +11,7 @@ import {
   fillBraAttributesResilient,
   auditRequiredBlankInDom,
 } from '../v3-listing-engine.mjs';
+import {inspectPhotoFrames} from '../v3-media-picker-helpers.mjs';
 
 test('validateListingSpecForEngine rejects invalid schemaVersion or empty SKUs',()=>{
   assert.throws(()=>validateListingSpecForEngine({schemaVersion:3}),/ENGINE_SPEC_SCHEMA_INVALID/);
@@ -173,6 +174,39 @@ test('auditRequiredBlankInDom recognizes checked radio inputs and saved size-cha
 
     const blanks=auditRequiredBlankInDom();
     assert.deepEqual(blanks,['功能']);
+  }finally{
+    globalThis.document=prevDoc;
+    globalThis.getComputedStyle=prevGetCS;
+  }
+});
+
+test('inspectPhotoFrames detects visible legacy sucai iframe without requiring tmall-o-images-media-popup wrapper',()=>{
+  const prevDoc=globalThis.document;
+  const prevGetCS=globalThis.getComputedStyle;
+  try{
+    const makeFrame=(src,{width=600,height=400,display='block',visibility='visible'}={})=>({
+      src,
+      id:'',
+      title:'',
+      _cs:{display,visibility},
+      getBoundingClientRect:()=>({width,height,left:0,top:0,right:width,bottom:height}),
+      closest:()=>null,
+    });
+    const frames=[
+      makeFrame('https://sucai.wangpu.taobao.com/select.htm?singleSelect=t'),
+      makeFrame('https://market.m.taobao.com/app/crs-qn/sucai-selector-ng/index'),
+      makeFrame('https://sucai.wangpu.taobao.com/select.htm?hidden=1',{display:'none'}),
+      makeFrame('https://sucai.wangpu.taobao.com/select.htm?zero=1',{width:0,height:0}),
+    ];
+    globalThis.document={
+      activeElement:null,
+      querySelectorAll:sel=>sel==='iframe'?frames:[],
+    };
+    globalThis.getComputedStyle=el=>el._cs||{display:'block',visibility:'visible'};
+    const res=inspectPhotoFrames();
+    assert.equal(res.legacy,1);
+    assert.equal(res.modern,1);
+    assert.equal(res.challenge,false);
   }finally{
     globalThis.document=prevDoc;
     globalThis.getComputedStyle=prevGetCS;
