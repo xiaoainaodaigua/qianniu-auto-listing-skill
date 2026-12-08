@@ -10,7 +10,11 @@ import {
   ALL_BRA_FIELDS,
   fillBraAttributesResilient,
   auditRequiredBlankInDom,
+  isAlreadyOnTargetEditor,
+  detectSkuDrawerValidationError,
+  filterResolvedRequiredBlanks,
 } from '../v3-listing-engine.mjs';
+import {normalizeSkuGrid} from '../v3-ego-form.mjs';
 import {inspectPhotoFrames} from '../v3-media-picker-helpers.mjs';
 
 test('validateListingSpecForEngine rejects invalid schemaVersion or empty SKUs',()=>{
@@ -164,6 +168,13 @@ test('auditRequiredBlankInDom recognizes checked radio inputs and saved size-cha
         mkEl({cls:'sell-component-info-wrapper-label',txt:'设置尺码表 *'}),
       ],
     });
+    const sizeFieldEdit=mkEl({
+      id:'sell-field-sizeMapping',
+      txt:'设置尺码表 *\n编辑尺码表',
+      children:[
+        mkEl({cls:'sell-component-info-wrapper-label',txt:'设置尺码表 *'}),
+      ],
+    });
     const blankField=mkEl({
       id:'sell-field-p-20019',
       children:[mkEl({cls:'sell-component-info-wrapper-label',txt:'功能 *'})],
@@ -174,6 +185,9 @@ test('auditRequiredBlankInDom recognizes checked radio inputs and saved size-cha
 
     const blanks=auditRequiredBlankInDom();
     assert.deepEqual(blanks,['功能']);
+
+    globalThis.document=mkEl({children:[radioField,sizeFieldEdit,blankField]});
+    assert.deepEqual(auditRequiredBlankInDom(),['功能']);
   }finally{
     globalThis.document=prevDoc;
     globalThis.getComputedStyle=prevGetCS;
@@ -211,4 +225,60 @@ test('inspectPhotoFrames detects visible legacy sucai iframe without requiring t
     globalThis.document=prevDoc;
     globalThis.getComputedStyle=prevGetCS;
   }
+});
+
+test('normalizeSkuGrid handles sku-drawer 颜色 header and disambiguates duplicate 数量 columns by -skuStock id',()=>{
+  const grid=normalizeSkuGrid({
+    headers:['SKU搜索主图','颜色','尺码','价格（元）','数量','弹力','数量','商家编码'],
+    rows:[
+      [
+        {id:'0-skuPicture',rowspan:1,colspan:1,hidden:false,text:'',inputCount:0,value:null},
+        {id:'0-p-1627207',rowspan:1,colspan:1,hidden:false,text:'黑色',inputCount:0,value:null},
+        {id:'0-p-20509',rowspan:1,colspan:1,hidden:false,text:'M',inputCount:0,value:null},
+        {id:'0-skuPrice',rowspan:1,colspan:1,hidden:false,text:'',inputCount:1,value:'158'},
+        {id:'0-skuStock',rowspan:1,colspan:1,hidden:false,text:'',inputCount:1,value:'10'},
+        {id:'0-skuParam_1',rowspan:1,colspan:1,hidden:false,text:'',inputCount:1,value:''},
+        {id:'0-skuParam_2',rowspan:1,colspan:1,hidden:false,text:'',inputCount:1,value:''},
+        {id:'0-skuOuterId',rowspan:1,colspan:1,hidden:false,text:'',inputCount:1,value:'ST001-1-M'},
+      ],
+    ],
+  });
+  assert.equal(grid.rows.length,1);
+  assert.equal(grid.rows[0].color,'黑色');
+  assert.equal(grid.rows[0].size,'M');
+  assert.equal(grid.rows[0].qty,'10');
+  assert.equal(grid.rows[0].selectors.qty,'#sell-field-sku td[id="0-skuStock"] input');
+});
+
+test('isAlreadyOnTargetEditor matches /tmall/publish.htm by editorEpoch or outerId without qianniuStyle in URL',()=>{
+  assert.equal(isAlreadyOnTargetEditor({
+    url:'https://sell.publish.tmall.com/tmall/publish.htm?catId=50012774',
+    leafId:'50012774',
+    qianniuStyle:'ST001',
+    curEpoch:1796714151874.4,
+    checkpointEpoch:1796714151874.4,
+    resumed:true,
+  }),true);
+  assert.equal(isAlreadyOnTargetEditor({
+    url:'https://sell.publish.tmall.com/tmall/publish.htm?catId=50012774',
+    leafId:'50012774',
+    qianniuStyle:'ST001',
+    curOuterId:'ST001',
+  }),true);
+  assert.equal(isAlreadyOnTargetEditor({
+    url:'https://sell.publish.tmall.com/tmall/ai/category.htm',
+    leafId:'50012774',
+    qianniuStyle:'ST001',
+    resumed:true,
+  }),false);
+});
+
+test('detectSkuDrawerValidationError detects required color-image validation errors',()=>{
+  assert.equal(detectSkuDrawerValidationError(['请上传颜色图']),'ENGINE_SKU_DRAWER_COLOR_IMAGE_REQUIRED');
+  assert.equal(detectSkuDrawerValidationError([]),null);
+});
+
+test('filterResolvedRequiredBlanks removes 设置尺码表 only when sizeChartSaved is true',()=>{
+  assert.deepEqual(filterResolvedRequiredBlanks(['设置尺码表','材质'],{sizeChartSaved:true}),['材质']);
+  assert.deepEqual(filterResolvedRequiredBlanks(['设置尺码表','材质'],{sizeChartSaved:false}),['设置尺码表','材质']);
 });

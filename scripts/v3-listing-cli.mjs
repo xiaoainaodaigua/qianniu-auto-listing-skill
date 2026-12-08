@@ -6,7 +6,7 @@ import {CATEGORY_URL,MATERIAL_URL,ERP_URL,exactUnsubmittedListing} from './v3-eg
 import {resolveStyleAssets,preflightStaticAssets} from './v3-asset-resolver.mjs';
 import {readUnifiedErpStock} from './v3-erp-stock-unified.mjs';
 import {buildListingSpec} from './v3-spec-builder.mjs';
-import {executeListingSpecOnOpenPages,scopedPaths,readCheckpoint,writeCheckpoint} from './v3-listing-engine.mjs';
+import {executeListingSpecOnOpenPages,scopedPaths,readCheckpoint,writeCheckpoint,isAlreadyOnTargetEditor} from './v3-listing-engine.mjs';
 import {mergeProfileAndRules,validateSkillConfig} from './validate-config.mjs';
 
 const SKILL_ROOT=path.resolve(fileURLToPath(new URL('..',import.meta.url)));
@@ -38,6 +38,7 @@ export async function runUniversalListingFromParams(api,{
   qianniuStyle,
   erpQueryStyle=qianniuStyle,
   packMode='single',
+  packCount=null,
   warehouseName=null,
   price=null,
   title=null,
@@ -46,8 +47,10 @@ export async function runUniversalListingFromParams(api,{
   imagePackSizeData=null,
   detailCopyText=null,
   feishuWashLabelPath=null,
+  categorySchemaDir=path.join(SKILL_ROOT,'config','category-schemas'),
   runId=randomUUID().replaceAll('-','').slice(0,12),
   resumeRunId=null,
+  reuseUploadRunId=null,
   stopAfterStage=null,
   profileFile=null,
   rulesFile=null,
@@ -69,6 +72,9 @@ export async function runUniversalListingFromParams(api,{
   const mergedOverrides={...(RULES.overrides?.[qianniuStyle]||{}),...(overrides||{})};
   if(!(existingCp&&fs.existsSync(paths.specFile))){
     preflightStaticAssets({
+      style:qianniuStyle,
+      styleAliases:feishuRecord?.['款号']||null,
+      allowStyleDirMismatch:!!mergedOverrides.allowStyleDirMismatch,
       primaryPackDir,
       main11Files:mergedOverrides.main11Files||null,
       main34Files:mergedOverrides.main34Files||null,
@@ -110,12 +116,35 @@ export async function runUniversalListingFromParams(api,{
   };
 
   try{
-    const hasErp=!!existingCp&&fs.existsSync(erpStockFile);
-    const hasUpload=!!existingCp&&fs.existsSync(paths.uploadReceiptFile);
+    let hasErp=!!existingCp&&fs.existsSync(erpStockFile);
+    let hasUpload=!!existingCp&&fs.existsSync(paths.uploadReceiptFile);
+    if(!existingCp&&reuseUploadRunId){
+      const srcPaths=scopedPaths(qianniuStyle,reuseUploadRunId,{workDir,outputDir});
+      const srcErpFile=path.join(srcPaths.runDir,'erp-stock.json');
+      if(fs.existsSync(srcPaths.uploadReceiptFile)){
+        fs.copyFileSync(srcPaths.uploadReceiptFile,paths.uploadReceiptFile);
+        hasUpload=true;
+        console.log(JSON.stringify({stage:'uploadReusedFromRun',fromRunId:reuseUploadRunId}));
+      }
+      if(fs.existsSync(srcErpFile)){
+        fs.copyFileSync(srcErpFile,erpStockFile);
+        hasErp=true;
+        console.log(JSON.stringify({stage:'erpReusedFromRun',fromRunId:reuseUploadRunId}));
+      }
+    }
     const navJobs=[];
     const curPUrl=reconnected?await p.url().catch(()=>''):'';
-    const pOnTargetEditor=curPUrl.startsWith('https://sell.publish.tmall.com/tmall/publish.htm')&&
-      curPUrl.includes(encodeURIComponent(qianniuStyle));
+    const curPEpoch=reconnected?await p.evaluate(()=>performance.timeOrigin).catch(()=>null):null;
+    const curPOuterId=reconnected?await p.evaluate(()=>document.querySelector('#sell-field-outerId input:not([type])')?.value||'').catch(()=>''):'';
+    const pOnTargetEditor=reconnected&&isAlreadyOnTargetEditor({
+      url:curPUrl,
+      leafId:existingCp?.leafId||null,
+      qianniuStyle,
+      curEpoch:curPEpoch,
+      checkpointEpoch:existingCp?.editorEpoch??null,
+      curOuterId:curPOuterId,
+      resumed:true,
+    });
     if(!pOnTargetEditor)navJobs.push(p.goto(CATEGORY_URL,{waitUntil:'domcontentloaded',timeout:12000}));
     if(!hasUpload){
       if(!m)m=await task.newPage();
@@ -136,12 +165,19 @@ export async function runUniversalListingFromParams(api,{
         task,
         queryStyle:erpQueryStyle,
         packMode,
+        packCount,
         warehouseName:resolvedWarehouse,
         assertControl:ctrl,
         report:ev=>console.log(JSON.stringify({stage:'erp',...ev})),
       });
       fs.writeFileSync(erpStockFile,JSON.stringify(erpStock,null,2),'utf8');
-      if(!erpStock.rows.length)throw new Error('ENGINE_ERP_NO_ROWS:'+erpQueryStyle);
+      if(!erpStock.rows.length){
+        const mismatchCount=(erpStock.excludedComboRows?.length??0)+(erpStock.excludedRows?.filter?.(r=>r.reason==='single-pack-excluded-in-combo-mode'||r.reason==='pack-count-mismatch').length??0);
+        if((erpStock.rawRowCount??0)>0&&mismatchCount>0){
+          throw new Error(`ENGINE_ERP_PACK_MODE_MISMATCH:${erpQueryStyle}:requested=${packMode}:excluded=${mismatchCount}`);
+        }
+        throw new Error('ENGINE_ERP_NO_ROWS:'+erpQueryStyle);
+      }
     }
 
     let spec,existingUploadReceipt=null;
@@ -152,8 +188,9 @@ export async function runUniversalListingFromParams(api,{
       const expectedColors=[...new Set(erpStock.rows.map(r=>r.color))];
       const resolvedAssets=resolveStyleAssets({
         style:qianniuStyle,
+        styleAliases:feishuRecord?.['款号']||null,
         primaryPackDir,
-        parentStyleDir:parentStyleDir||path.dirname(primaryPackDir),
+        parentStyleDir:parentStyleDir||null,
         expectedColors,
         colorFiles:mergedOverrides.colorFiles||null,
         main11Files:mergedOverrides.main11Files||null,
@@ -202,17 +239,35 @@ export async function runUniversalListingFromParams(api,{
       existingUploadReceipt,
       stopAfterStage:stopAfterStage||null,
       resumed:!!resumeRunId,
+      categorySchemaDir,
     });
     return receipt;
   }catch(err){
     const latestCp=readCheckpoint(paths.checkpointFile);
+    const hasProgress=!!(latestCp&&Array.isArray(latestCp.completedStages)&&latestCp.completedStages.length>0);
     if(latestCp){
       latestCp.status='failed';
       latestCp.lastError=err?.message||String(err);
       latestCp.updatedAt=new Date().toISOString();
       writeCheckpoint(paths.checkpointFile,latestCp);
     }
-    console.log(JSON.stringify({stage:'UNIVERSAL_CLI_ERROR',message:err?.message||String(err),code:err?.code||null,spaceId}));
+    let spaceAutoClosed=false;
+    if(!reconnected&&!hasProgress&&task){
+      try{
+        if(typeof task.finish==='function')await task.finish({keep:[]});
+        else if(typeof task.close==='function')await task.close();
+        spaceAutoClosed=true;
+      }catch{}
+    }
+    console.log(JSON.stringify({
+      stage:'UNIVERSAL_CLI_ERROR',
+      message:err?.message||String(err),
+      code:err?.code||null,
+      spaceId,
+      spaceAutoClosed,
+      runId:effectiveRunId,
+      resumeHint:hasProgress?`-ResumeRunId ${effectiveRunId}`:null,
+    }));
     throw err;
   }
 }

@@ -1,4 +1,15 @@
 import {styleKey} from './v3-core.mjs';
+import {parseStyleAliases,inferCategoryProfile} from './v3-category-schema.mjs';
+import {matchAttributesAgainstSchema,buildConfidenceReport} from './v3-attribute-matcher.mjs';
+
+const STANDARD_BODY_CHART=Object.freeze({
+  S:{heightCm:[150,158],weightKg:[40,47.5],waistCm:[58,64],bustCm:[78,84]},
+  M:{heightCm:[155,163],weightKg:[45,57.5],waistCm:[62,70],bustCm:[82,88]},
+  L:{heightCm:[160,168],weightKg:[57.5,70],waistCm:[70,78],bustCm:[86,92]},
+  XL:{heightCm:[165,173],weightKg:[70,82.5],waistCm:[78,86],bustCm:[90,96]},
+  XXL:{heightCm:[168,176],weightKg:[82.5,95],waistCm:[86,94],bustCm:[94,100]},
+  XXXL:{heightCm:[170,178],weightKg:[95,105],waistCm:[94,102],bustCm:[98,104]},
+});
 
 const CUP_DIFF_MAP=Object.freeze({
   A:[9,11],
@@ -68,6 +79,7 @@ export function normalizeFeishuRecord(raw={}, {detailCopyText=null}={}){
     return {
       sourceKind:'primary-extracted',
       style:String(raw.style||raw['必填｜款号']||'').trim().toUpperCase()||null,
+      styleAliases:parseStyleAliases(styleRaw),
       productName:text(base['商品名称'])||null,
       brand:text(base['品牌'])||null,
       category:text(base['实际叶子类目'])||null,
@@ -97,12 +109,19 @@ export function normalizeFeishuRecord(raw={}, {detailCopyText=null}={}){
   ].filter(Boolean).join('\n');
 
   const brandVal=Array.isArray(raw['品牌'])?raw['品牌'][0]:raw['品牌'];
+  const inferredCat=inferCategoryProfile({
+    productName:text(raw['×产品名']),
+    corpus,
+    executionStandard:text(raw['分类执行标准']),
+  });
   return {
     sourceKind:'archive-flat',
     style:text(raw['款号']).toUpperCase()||null,
+    styleAliases:parseStyleAliases(raw['款号']),
     productName:text(raw['×产品名'])||null,
     brand:text(brandVal)||null,
-    category:'文胸',
+    category:inferredCat?.label||'文胸',
+    categoryProfile:inferredCat,
     tagPrice:parsePriceNum(raw['零售价']),
     salePrice:null,
     recommendedTitle:null,
@@ -274,12 +293,42 @@ function parseCupDiff(cupStr){
   return CUP_DIFF_MAP[m[1]]||null;
 }
 
+function parseWeightRangeKg(src){
+  if(Array.isArray(src?.weightKg)&&src.weightKg.length===2)return src.weightKg.map(Number);
+  if(Array.isArray(src?.weightJin)&&src.weightJin.length===2)return src.weightJin.map(n=>Math.round(Number(n)*5)/10);
+  const rawStr=String(src?.weightText||src?.remark||'');
+  const mJin=rawStr.match(/(\d+(?:\.\d+)?)\s*[-~～]\s*(\d+(?:\.\d+)?)\s*斤/u);
+  if(mJin)return [Math.round(Number(mJin[1])*5)/10,Math.round(Number(mJin[2])*5)/10];
+  const mKg=rawStr.match(/(\d+(?:\.\d+)?)\s*[-~～]\s*(\d+(?:\.\d+)?)\s*kg/iu);
+  if(mKg)return [Number(mKg[1]),Number(mKg[2])];
+  return null;
+}
+
 /**
- * 2-tier size chart builder:
- * Tier 1: Feishu 工艺尺寸明细 (if explicitly structured)
- * Tier 2: Image-pack size chart data (deriving 上胸围 from 下胸围 + 罩杯差值)
+ * Universal size chart builder:
+ * - Bra (`上胸围`/`下胸围`/`上下胸围差`): preserves Tier 1 Feishu + Tier 2 image-pack calculation.
+ * - Panty / Apparel (`身高(cm)`/`体重(kg)`/`腰围(cm)`): parses exact weight (jin->kg) and infers missing columns from standard body-type chart with yellow audit flags.
  */
-export function buildSizeChartSpec({feishuSizeInfo=null,imagePackSizeData=null,validSizes=[]}={}){
+export function buildSizeChartSpec({
+  feishuSizeInfo=null,
+  imagePackSizeData=null,
+  validSizes=[],
+  sizeChartType='bra',
+  sizeRemarks={},
+  categorySchema=null,
+}={}){
+  if(categorySchema?.sizeChart?.hasSizeChart===false||sizeChartType==='none'){
+    return {
+      status:'not-required',
+      source:categorySchema?.sizeChart?.hasSizeChart===false?'schema':'preset',
+      columns:[],
+      rangeFlags:[],
+      rows:[],
+      inferredColumns:[],
+      audit:{green:[{scope:'sizeChart',key:'sizeChart',label:'尺码表',value:'not-required',reason:'category-has-no-size-chart'}],yellow:[],red:[]},
+    };
+  }
+
   if(Array.isArray(feishuSizeInfo)&&feishuSizeInfo.length>0&&feishuSizeInfo[0]?.upperBust){
     return {
       status:'complete',
@@ -287,6 +336,110 @@ export function buildSizeChartSpec({feishuSizeInfo=null,imagePackSizeData=null,v
       columns:['上胸围','下胸围','上下胸围差'],
       rangeFlags:feishuSizeInfo.rangeFlags||[true,false,true],
       rows:feishuSizeInfo,
+      inferredColumns:[],
+      audit:{green:[{scope:'sizeChart',key:'sizeChart',label:'尺码表',value:feishuSizeInfo.length,reason:'feishu'}],yellow:[],red:[]},
+    };
+  }
+
+  const schemaCols=(categorySchema?.sizeChart?.modal?.columns||[]).map(c=>String(c?.name||c||'').trim()).filter(Boolean);
+  const isTopChart=sizeChartType==='top'||schemaCols.some(c=>/胸围/u.test(c)&&!/上胸围|下胸围/u.test(c));
+  const isPantyChart=sizeChartType==='panty'||(!isTopChart&&schemaCols.some(c=>/腰围/u.test(c)));
+  const hasApparelSignals=
+    isTopChart||
+    isPantyChart||
+    sizeChartType==='apparel'||
+    (imagePackSizeData?.rows||[]).some(r=>r?.weightKg||r?.weightJin||r?.heightCm||r?.waistCm||r?.bustCm||/斤|kg/iu.test(String(r?.weightText||'')))||
+    Object.values(sizeRemarks||{}).some(v=>/斤|kg/iu.test(String(v)));
+
+  if(hasApparelSignals){
+    const thirdColName=isTopChart?'胸围(cm)':'腰围(cm)';
+    const cols=schemaCols.length>=2?schemaCols:['身高(cm)','体重(kg)',thirdColName];
+    const srcRows=Array.isArray(imagePackSizeData?.rows)?imagePackSizeData.rows:[];
+    const targetSizes=validSizes.length
+      ?validSizes
+      :(srcRows.length?srcRows.map(r=>r.size):Object.keys(sizeRemarks||{}));
+    if(!targetSizes.length){
+      return {
+        status:'missing',
+        source:'none',
+        columns:cols,
+        rangeFlags:cols.map(()=>true),
+        rows:[],
+        inferredColumns:[],
+        audit:{green:[],yellow:[],red:[{scope:'sizeChart',key:'sizeChart',label:'尺码表',value:null,reason:'no-target-sizes'}]},
+      };
+    }
+
+    const builtRows=[];
+    const inferredCols=new Set();
+    const audit={green:[],yellow:[],red:[]};
+    for(const sz of targetSizes){
+      const key=String(sz).toUpperCase();
+      const src=srcRows.find(r=>String(r.size).toUpperCase()===key)||{size:key,remark:sizeRemarks?.[key]};
+      const std=STANDARD_BODY_CHART[key];
+      const exactWeight=parseWeightRangeKg(src);
+      const exactHeight=Array.isArray(src?.heightCm)&&src.heightCm.length===2?src.heightCm.map(Number):null;
+      const exactThird=isTopChart
+        ?(Array.isArray(src?.bustCm)&&src.bustCm.length===2?src.bustCm.map(Number):null)
+        :(Array.isArray(src?.waistCm)&&src.waistCm.length===2?src.waistCm.map(Number):null);
+
+      const weightKg=exactWeight||std?.weightKg||null;
+      const heightCm=exactHeight||std?.heightCm||null;
+      const thirdVal=exactThird||(isTopChart?std?.bustCm:std?.waistCm)||null;
+      if(!weightKg||!heightCm||!thirdVal)continue;
+
+      if(!exactWeight)inferredCols.add('体重(kg)');
+      if(!exactHeight)inferredCols.add('身高(cm)');
+      if(!exactThird)inferredCols.add(thirdColName);
+
+      if(isTopChart){
+        builtRows.push({
+          size:key,
+          heightCm,
+          weightKg,
+          bustCm:thirdVal,
+          values:[heightCm,weightKg,thirdVal],
+        });
+      }else{
+        builtRows.push({
+          size:key,
+          heightCm,
+          weightKg,
+          waistCm:thirdVal,
+        });
+      }
+    }
+
+    if(builtRows.length&&builtRows.length===targetSizes.length){
+      if(inferredCols.size){
+        audit.yellow.push({
+          scope:'sizeChart',
+          key:'sizeChart',
+          label:'尺码表缺列推算',
+          value:[...inferredCols],
+          reason:'inferred-missing-columns-from-standard-body-chart',
+        });
+      }else{
+        audit.green.push({scope:'sizeChart',key:'sizeChart',label:'尺码表',value:builtRows.length,reason:'exact-all-columns'});
+      }
+      return {
+        status:'complete',
+        source:inferredCols.size?(imagePackSizeData?.source||'inferred-standard'):(imagePackSizeData?.source||'image-pack'),
+        columns:cols,
+        rangeFlags:cols.map(()=>true),
+        rows:builtRows,
+        inferredColumns:[...inferredCols],
+        audit,
+      };
+    }
+    return {
+      status:'incomplete',
+      source:imagePackSizeData?.source||'none',
+      columns:cols,
+      rangeFlags:cols.map(()=>true),
+      rows:builtRows,
+      inferredColumns:[...inferredCols],
+      audit:{green:[],yellow:[],red:[{scope:'sizeChart',key:'sizeChart',label:'尺码表',value:builtRows.length,reason:'incomplete-apparel-size-chart'}]},
     };
   }
 
@@ -353,27 +506,80 @@ export function buildListingSpec({
   title=null,
   shoppingTitle=null,
   detailCopyText=null,
+  categorySchema=null,
+  now=new Date(),
 }={}){
   const normalized=normalizeFeishuRecord(feishuRecord,{detailCopyText});
   const style=styleKey(qianniuStyle||normalized.style||erpStock?.rows?.[0]?.style);
   const storeName=rules?.store;
   if(!storeName)throw new Error('SPEC_STORE_REQUIRED');
-  const leafId=rules?.category?.id||'50008881';
-  const categoryLabel=rules?.category?.name||'文胸';
+  const inferredCat=normalized.categoryProfile||null;
+  const categoryLabel=overrides.categoryLabel||inferredCat?.label||rules?.category?.name||'文胸';
+  const sameAsRuleCat=!rules?.category?.name||categoryLabel===rules.category.name;
+  const leafId=(overrides.leafId!==undefined?overrides.leafId:(overrides.categoryId!==undefined?overrides.categoryId:(inferredCat?inferredCat.leafId:(sameAsRuleCat?(rules?.category?.id||null):null))));
+  const categoryPath=overrides.categoryPath||inferredCat?.path||(sameAsRuleCat?rules?.category?.path:null)||null;
+  const categorySearchKeyword=overrides.categorySearchKeyword||inferredCat?.label||categoryLabel;
   const brand=overrides.brand||rules?.storeDefaults?.brand||normalized.brand;
   if(!brand)throw new Error('SPEC_BRAND_REQUIRED');
 
-  const derived=deriveBraAttributesFromFeishu(normalized,{
-    storeDefaults:rules?.storeDefaults||{},
-    overrides,
-  });
+  const isBra=String(leafId)==='50008881';
+  let derived;
+  let attributeChecklist={green:[],yellow:[],red:[]};
+  if(categorySchema&&Array.isArray(categorySchema.fields)&&categorySchema.fields.length){
+    const matched=matchAttributesAgainstSchema({
+      schemaFields:categorySchema.fields,
+      normalized,
+      corpus:detailCopyText||'',
+      materialText:overrides.materialText||normalized.materialText,
+      overrides,
+      storeDefaults:rules?.storeDefaults||{},
+      packMode,
+      now,
+    });
+    derived={
+      attributes:matched.attributes,
+      provenance:matched.provenance,
+      lowConfidenceFields:matched.checklist.yellow.map(x=>({key:x.key,value:x.value,source:x.reason})),
+    };
+    attributeChecklist=matched.checklist;
+  }else if(isBra){
+    derived=deriveBraAttributesFromFeishu(normalized,{
+      storeDefaults:rules?.storeDefaults||{},
+      overrides,
+    });
+  }else{
+    const attrs={...(overrides.attributes||{})};
+    const prov={};
+    for(const k of Object.keys(attrs))prov[k]={source:'override',confidence:'high'};
+    const mallVal=attrs.mall??overrides.mall??rules?.storeDefaults?.mall??'是';
+    if(mallVal!==undefined&&mallVal!==null){
+      attrs.mall=mallVal;
+      if(!prov.mall)prov.mall={source:overrides.mall?'override':'store-default',confidence:'high'};
+    }
+    const seasonVal=attrs.season??overrides.season;
+    if(seasonVal){
+      attrs.season=seasonVal;
+      if(!prov.season)prov.season={source:'override',confidence:'high'};
+    }
+    const tp=attrs.tagPrice??overrides.tagPrice??normalized?.tagPrice;
+    if(tp){
+      attrs.tagPrice=String(tp);
+      if(!prov.tagPrice)prov.tagPrice={source:overrides.tagPrice?'override':'feishu-price',confidence:'high'};
+    }
+    derived={attributes:attrs,provenance:prov,lowConfidenceFields:[]};
+  }
 
   const erpColors=[...new Set((erpStock?.rows||[]).map(r=>r.color))];
   const erpSizes=[...new Set((erpStock?.rows||[]).map(r=>r.size))];
+  const mergedSizeRemarks={...(normalized.sizeRemarks||{}),...(overrides.sizeRemarks||{})};
+  const sizeChartType=overrides.sizeChartType||inferredCat?.sizeChartType||(isBra?'bra':(String(leafId)==='201774302'?'panty':'apparel'));
   const sizeChart=buildSizeChartSpec({
     feishuSizeInfo:normalized.feishuSizeInfo,
     imagePackSizeData,
     validSizes:erpSizes,
+    sizeChartType,
+    sizeRemarks:mergedSizeRemarks,
+    categorySchema,
   });
 
   const finalPrice=Number(price??overrides.price??normalized.salePrice??normalized.tagPrice);
@@ -384,19 +590,42 @@ export function buildListingSpec({
   const finalTitle=title||overrides.title||normalized.recommendedTitle||fallbackTitle;
   const finalShoppingTitle=(shoppingTitle||overrides.shoppingTitle||normalized.guideTitle||finalTitle).slice(0,20);
 
+  const meta={
+    feishuStyle:normalized.style||style,
+    qianniuStyle:style,
+    packMode,
+    storeName,
+    leafId,
+    categoryLabel,
+    categoryPath,
+    categorySearchKeyword,
+    categoryConfidence:inferredCat?.confidence||null,
+    ignored:Boolean(overrides.ignored??inferredCat?.ignored),
+    ignoreReason:overrides.ignoreReason||inferredCat?.ignoreReason||null,
+    brand,
+    warehouseName:erpStock?.warehouseName||rules?.erp?.warehouse||null,
+    erpSourceTab:erpStock?.sourceTab||null,
+  };
+  const matchContext={
+    normalized,
+    corpus:detailCopyText||'',
+    materialText:overrides.materialText||normalized.materialText||'',
+    overrides,
+    storeDefaults:rules?.storeDefaults||{},
+    packMode,
+  };
+  const confidenceReport=buildConfidenceReport({
+    meta,
+    attributeChecklist,
+    assetAudit:resolvedAssets?.assetAudit||{green:[],yellow:[],red:[]},
+    sizeChartAudit:sizeChart?.audit||{green:[],yellow:[],red:[]},
+  });
+
   return {
     schemaVersion:4,
-    meta:{
-      feishuStyle:normalized.style||style,
-      qianniuStyle:style,
-      packMode,
-      storeName,
-      leafId,
-      categoryLabel,
-      brand,
-      warehouseName:erpStock?.warehouseName||rules?.erp?.warehouse||null,
-      erpSourceTab:erpStock?.sourceTab||null,
-    },
+    meta,
+    matchContext,
+    assetAudit:resolvedAssets?.assetAudit||{green:[],yellow:[],red:[]},
     basic:{
       title:finalTitle,
       shoppingTitle:finalShoppingTitle,
@@ -404,14 +633,14 @@ export function buildListingSpec({
       price:finalPrice,
     },
     attributes:derived.attributes,
-    requiredFallbacks:rules?.storeDefaults?.requiredBraDefaults||{},
+    requiredFallbacks:isBra?(rules?.storeDefaults?.requiredBraDefaults||{}):(overrides.requiredFallbacks||{}),
     attributeProvenance:derived.provenance,
     lowConfidenceFields:derived.lowConfidenceFields,
     sizeChart,
     skus:{
       colors:erpColors,
       sizes:erpSizes,
-      sizeRemarks:normalized.sizeRemarks,
+      sizeRemarks:mergedSizeRemarks,
       rows:(erpStock?.rows||[]).map(r=>({
         color:r.color,
         size:r.size,
@@ -427,6 +656,7 @@ export function buildListingSpec({
       certificateBinding:resolvedAssets?.certificateBinding||null,
       provenance:resolvedAssets?.provenance||{},
     },
+    confidenceReport,
     audit:{
       feishuSourceKind:normalized.sourceKind,
       generatedAt:new Date().toISOString(),

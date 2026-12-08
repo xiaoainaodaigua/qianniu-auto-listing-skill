@@ -1,0 +1,413 @@
+{
+  "schemaVersion": 2,
+  "leafId": "201775802",
+  "categoryLabel": "男平角内裤",
+  "categoryPathText": "女士内衣/男士内衣/家居服>>男士内裤>>男平角内裤\n切换类目",
+  "layout": {
+    "categoryPathText": "女士内衣/男士内衣/家居服>>男士内裤>>男平角内裤\n切换类目",
+    "skuMode": "saleProp-legacy",
+    "hasSaleProp": true,
+    "hasSkuField": false,
+    "hasSizeMapping": true,
+    "hasWhiteBg": false,
+    "hasMain34": true,
+    "hasTransparent": true,
+    "hasCertificate": true
+  },
+  "sizeChart": {
+    "testSizeFilled": true,
+    "testSizeValue": "M",
+    "hasSizeChart": true,
+    "required": true,
+    "hasFillButton": true,
+    "hasModelTryOn": true,
+    "hasRecommendSize": false,
+    "modal": {
+      "tabs": [
+        "尺码尺寸表",
+        "尺码推荐表"
+      ],
+      "columns": [
+        {
+          "name": "身高(cm)",
+          "raw": "身高(cm) 区间值",
+          "required": true
+        },
+        {
+          "name": "体重(kg)",
+          "raw": "体重(kg) 区间值",
+          "required": true
+        },
+        {
+          "name": "腰围(cm)",
+          "raw": "腰围(cm) 区间值",
+          "required": true
+        }
+      ],
+      "hasParseImage": true,
+      "hasUploadExcel": true,
+      "templates": []
+    },
+    "note": null
+  },
+  "capturedAt": "2026-12-08T05:42:37.886Z",
+  "fields": [
+    {
+      "key": "p-575156774",
+      "fieldId": "p-575156774",
+      "label": "材质成分",
+      "required": true,
+      "kind": "select",
+      "options": []
+    },
+    {
+      "key": "p-20019",
+      "fieldId": "p-20019",
+      "label": "功能",
+      "required": true,
+      "kind": "multi",
+      "options": [
+        "不卷边",
+        "不掉裆",
+        "不易夹臀",
+        "亲肤",
+        "保暖",
+        "吸湿排汗",
+        "托腹",
+        "抗起球",
+        "无特殊功能",
+        "超强弹性",
+        "超轻",
+        "透气",
+        "速干",
+        "防受凉",
+        "防漏",
+        "防紫外线",
+        "防臭",
+        "防走光",
+        "防辐射",
+        "防静电",
+        "零压",
+        "无痕",
+        "收腹",
+        "提臀",
+        "抗菌",
+        "磁疗",
+        "丰臀",
+        "凉感",
+        "防摩擦",
+        "一次性",
+        "柔软"
+      ]
+    },
+    {
+      "key": "p-24477",
+      "fieldId": "p-24477",
+      "label": "适用性别",
+      "required": true,
+      "kind": "select",
+      "options": [
+        "男",
+        "女",
+        "男女通用"
+      ]
+    },
+    {
+      "key": "p-20677",
+      "fieldId": "p-20677",
+      "label": "腰型设计",
+      "required": true,
+      "kind": "select",
+      "options": [
+        "中高腰",
+        "松紧腰",
+        "调节腰",
+        "高腰",
+        "中腰",
+        "低腰",
+        "其他",
+        "中低腰"
+      ]
+    },
+    {
+      "key": "p-20021",
+      "fieldId": "p-20021",
+      "label": "面料",
+      "required": true,
+      "kind": "select",
+      "options": [
+        "聚酯薄膜纤维",
+        "莫代尔",
+        "莱赛尔纤维",
+        "金丝",
+        "棉",
+        "彩棉",
+        "亚麻",
+        "蚕丝",
+        "冰丝",
+        "聚酯纤维（涤纶）",
+        "锦纶",
+        "氨纶",
+        "粘纤",
+        "竹炭纤维",
+        "其他"
+      ]
+    },
+    {
+      "key": "p-8560225",
+      "fieldId": "p-8560225",
+      "label": "上市年份季节",
+      "required": true,
+      "kind": "select",
+      "options": [
+        "2026年冬季",
+        "2026年秋季",
+        "2017年秋季",
+        "2017年冬季",
+        "2018年春季",
+        "2018年夏季",
+        "2018年秋季",
+        "2018年冬季",
+        "2019年秋季",
+        "2020年春季",
+        "2019年夏季",
+        "2020年夏季",
+        "2019年春季",
+        "2020年秋季",
+        "2019年冬季",
+        "2020年冬季",
+        "2021年春季",
+        "2021年夏季",
+        "2021年秋季",
+        "2021年冬季",
+        "2022年春季",
+        "2022年夏季",
+        "2022年秋季",
+        "2022年冬季",
+        "2023年春季",
+        "2023年夏季",
+        "2023年秋季",
+        "2023年冬季",
+        "2024年春季",
+        "2024年夏季",
+        "2024年秋季",
+        "2024年冬季",
+        "2025年夏季",
+        "2025年春季",
+        "2025年冬季",
+        "2025年秋季",
+        "2026年春季",
+        "2026年夏季",
+        "2015年冬季",
+        "2015年夏季",
+        "2015年春季",
+        "2015年秋季",
+        "2016年冬季",
+        "2016年夏季",
+        "2016年春季",
+        "2016年秋季",
+        "2017年夏季",
+        "2017年春季",
+        "2027年春季"
+      ]
+    },
+    {
+      "key": "p-148380063",
+      "fieldId": "p-148380063",
+      "label": "是否商场同款",
+      "required": true,
+      "kind": "select",
+      "options": [
+        "是",
+        "否"
+      ]
+    },
+    {
+      "key": "p-575157241",
+      "fieldId": "p-575157241",
+      "label": "弹力等级",
+      "required": false,
+      "kind": "select",
+      "options": [
+        "中弹",
+        "低弹",
+        "高弹"
+      ]
+    },
+    {
+      "key": "p-344943689",
+      "fieldId": "p-344943689",
+      "label": "吊牌价",
+      "required": false,
+      "kind": "input",
+      "options": []
+    },
+    {
+      "key": "p-9228691",
+      "fieldId": "p-9228691",
+      "label": "接缝工艺",
+      "required": false,
+      "kind": "multi",
+      "options": [
+        "平织",
+        "无缝",
+        "车缝",
+        "无痕贴胶",
+        "一体针织"
+      ]
+    },
+    {
+      "key": "p-575402824",
+      "fieldId": "p-575402824",
+      "label": "抗菌功能",
+      "required": false,
+      "kind": "select",
+      "options": [
+        "不支持抗菌功能",
+        "支持抗菌功能"
+      ]
+    },
+    {
+      "key": "p-575156778",
+      "fieldId": "p-575156778",
+      "label": "裤口设计",
+      "required": false,
+      "kind": "select",
+      "options": [
+        "包边",
+        "滚边",
+        "螺纹"
+      ]
+    },
+    {
+      "key": "p-122216588",
+      "fieldId": "p-122216588",
+      "label": "款式细节",
+      "required": false,
+      "kind": "multi",
+      "options": [
+        "宽扁腰带",
+        "嵌花针织徽标",
+        "弹性裤腰",
+        "循环英文logo",
+        "提花设计",
+        "无侧缝裤身",
+        "无开裆设计",
+        "纽扣门襟",
+        "刺绣",
+        "镂空",
+        "一片式剪裁",
+        "立体囊袋设计",
+        "印花图案"
+      ]
+    },
+    {
+      "key": "p-575157179",
+      "fieldId": "p-575157179",
+      "label": "适用季节",
+      "required": false,
+      "kind": "select",
+      "options": [
+        "冬季",
+        "四季通用",
+        "夏季",
+        "春季",
+        "秋季"
+      ]
+    },
+    {
+      "key": "p-166332348",
+      "fieldId": "p-166332348",
+      "label": "条数",
+      "required": false,
+      "kind": "input",
+      "options": []
+    },
+    {
+      "key": "p-575402828",
+      "fieldId": "p-575402828",
+      "label": "透气性",
+      "required": false,
+      "kind": "select",
+      "options": [
+        "中",
+        "弱",
+        "强"
+      ]
+    },
+    {
+      "key": "p-20603",
+      "fieldId": "p-20603",
+      "label": "图案",
+      "required": false,
+      "kind": "select",
+      "options": [
+        "印花",
+        "字母",
+        "手绘",
+        "数字",
+        "文字",
+        "花色",
+        "迷彩",
+        "纯色",
+        "条纹",
+        "格子",
+        "圆点",
+        "豹纹",
+        "卡通动漫",
+        "其他"
+      ]
+    },
+    {
+      "key": "p-575157175",
+      "fieldId": "p-575157175",
+      "label": "系列",
+      "required": false,
+      "kind": "select",
+      "options": []
+    },
+    {
+      "key": "p-575157243",
+      "fieldId": "p-575157243",
+      "label": "腰头材质",
+      "required": false,
+      "kind": "select",
+      "options": [
+        "氨纶",
+        "涤纶",
+        "纯棉"
+      ]
+    },
+    {
+      "key": "p-122276390",
+      "fieldId": "p-122276390",
+      "label": "裆部材质",
+      "required": false,
+      "kind": "select",
+      "options": [
+        "冰丝",
+        "尼龙",
+        "桑蚕丝",
+        "氨纶",
+        "涤纶",
+        "石墨烯",
+        "竹纤维",
+        "粘胶",
+        "莫代尔",
+        "黄金混纺",
+        "纯棉"
+      ]
+    },
+    {
+      "key": "p-575156777",
+      "fieldId": "p-575156777",
+      "label": "裆部结构",
+      "required": false,
+      "kind": "select",
+      "options": [
+        "单层",
+        "双层"
+      ]
+    }
+  ]
+}

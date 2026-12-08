@@ -4,6 +4,7 @@ param(
   [Parameter(Mandatory=$false)][string]$ProfileFile='',
   [Parameter(Mandatory=$false)][string]$RulesFile='',
   [Parameter(Mandatory=$false)][string]$ResumeRunId='',
+  [Parameter(Mandatory=$false)][string]$ReuseUploadFromRunId='',
   [Parameter(Mandatory=$false)][string]$StopAfterStage='',
   [switch]$ValidateOnly
 )
@@ -68,6 +69,7 @@ $rulesArg=if(-not [string]::IsNullOrWhiteSpace($RulesFile) -and (Test-Path -Lite
 }else{'null'}
 $runJs=Join-Path $runDir 'round-01-run.mjs'
 $resumeArg=if($isResume){"'$runId'"}else{'null'}
+$reuseUploadArg=if(-not [string]::IsNullOrWhiteSpace($ReuseUploadFromRunId)){"'$($ReuseUploadFromRunId.Trim())'"}else{'null'}
 $stopArg=if(-not [string]::IsNullOrWhiteSpace($StopAfterStage)){"'$($StopAfterStage.Trim())'"}else{'null'}
 
 [IO.File]::WriteAllText($runJs, @"
@@ -76,6 +78,7 @@ const m=await import('$entryUri');
 const params=JSON.parse(fs.readFileSync(new URL('$paramsUri'),'utf8'));
 params.runId='$runId';
 params.resumeRunId=$resumeArg;
+params.reuseUploadRunId=$reuseUploadArg;
 params.stopAfterStage=$stopArg;
 params.profileFile=new URL('$profileUri');
 params.rulesFile=$rulesArg;

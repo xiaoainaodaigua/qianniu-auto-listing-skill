@@ -7,16 +7,27 @@ export function validateUniversalSizeChart(sizeChart){
   if(!sizeChart||sizeChart.status!=='complete'||!Array.isArray(sizeChart.rows)||!sizeChart.rows.length){
     throw err('SIZE_CHART_INCOMPLETE');
   }
-  const cols=Array.isArray(sizeChart.columns)&&sizeChart.columns.length===3?sizeChart.columns:DEFAULT_COLS;
-  const rangeFlags=Array.isArray(sizeChart.rangeFlags)&&sizeChart.rangeFlags.length===3?sizeChart.rangeFlags:[true,true,true];
+  const cols=Array.isArray(sizeChart.columns)&&sizeChart.columns.length>=1?sizeChart.columns:DEFAULT_COLS;
+  const rangeFlags=Array.isArray(sizeChart.rangeFlags)&&sizeChart.rangeFlags.length===cols.length
+    ?sizeChart.rangeFlags.map(Boolean)
+    :cols.map(()=>true);
   const expected=sizeChart.rows.map(r=>{
-    if(!r?.size||!Array.isArray(r.upperBust)||!Array.isArray(r.underbust)||!Array.isArray(r.difference)){
+    if(!r?.size)throw err('SIZE_CHART_ROW_INVALID:'+JSON.stringify(r));
+    let vals=null;
+    if(Array.isArray(r.values)&&r.values.length===cols.length){
+      vals=r.values.map(v=>Array.isArray(v)?v:[v]);
+    }else if(cols.length===3&&Array.isArray(r.upperBust)&&Array.isArray(r.underbust)&&Array.isArray(r.difference)){
+      vals=[r.upperBust,r.underbust,r.difference];
+    }else if(cols.length===3&&Array.isArray(r.heightCm)&&Array.isArray(r.weightKg)&&Array.isArray(r.waistCm)){
+      vals=[r.heightCm,r.weightKg,r.waistCm];
+    }else if(cols.length===3&&Array.isArray(r.heightCm)&&Array.isArray(r.weightKg)&&Array.isArray(r.bustCm)){
+      vals=[r.heightCm,r.weightKg,r.bustCm];
+    }else{
       throw err('SIZE_CHART_ROW_INVALID:'+JSON.stringify(r));
     }
-    const vals=[r.upperBust,r.underbust,r.difference];
-    for(let k=0;k<3;k++){
+    for(let k=0;k<cols.length;k++){
       const wantLen=rangeFlags[k]?2:1;
-      if(vals[k].length!==wantLen||vals[k].some(n=>!Number.isFinite(Number(n)))){
+      if(!Array.isArray(vals[k])||vals[k].length!==wantLen||vals[k].some(n=>!Number.isFinite(Number(n)))){
         throw err('SIZE_CHART_RANGE_MISMATCH:'+r.size);
       }
     }
@@ -27,6 +38,7 @@ export function validateUniversalSizeChart(sizeChart){
 
 export function inspectUniversalSizeDrawer({drawer,field,cols,sizeOrder,mode='read',expectedChecks=null}){
   const visible=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+  const normCol=s=>String(s||'').replace(/[*()\s（）]|cm|kg/giu,'').trim();
   const all=[...document.querySelectorAll(drawer)].filter(visible);
   const match=all.filter(e=>e.innerText.trimStart().startsWith('商品尺寸信息')&&e.innerText.includes('尺码尺寸表'));
   const challenge=[...document.querySelectorAll('[role=dialog],[role=alertdialog]')].filter(visible)
@@ -40,7 +52,15 @@ export function inspectUniversalSizeDrawer({drawer,field,cols,sizeOrder,mode='re
     return {challenge,opened:false,inputReady:false,invalidAssistant};
   }
   const d=match[0];
-  const checked=cols.map(c=>{
+  const thEls=[...d.querySelectorAll('th[label]')];
+  const domCols=cols.map(c=>{
+    const exact=thEls.find(th=>th.getAttribute('label')===c);
+    if(exact)return exact.getAttribute('label');
+    const nc=normCol(c);
+    const fuzzy=thEls.find(th=>normCol(th.getAttribute('label'))===nc||normCol(th.innerText)===nc);
+    return fuzzy?fuzzy.getAttribute('label'):c;
+  });
+  const checked=domCols.map(c=>{
     const box=d.querySelectorAll('th[label="'+c+'"] input[type=checkbox]');
     return box.length===1?box[0].checked:null;
   });
@@ -50,21 +70,22 @@ export function inspectUniversalSizeDrawer({drawer,field,cols,sizeOrder,mode='re
     return {
       label,
       row,
-      values:cols.map(c=>[...tr.querySelectorAll('td[label="'+c+'"] input:not([type=hidden])')]
+      values:domCols.map(c=>[...tr.querySelectorAll('td[label="'+c+'"] input:not([type=hidden])')]
         .map(i=>visible(i)&&!i.disabled&&!i.readOnly?i.value:null)),
     };
   });
   const footer=[...d.querySelectorAll('.drawer-with-footer-footer > button.next-btn-primary')].filter(visible);
   const btn=footer[0];
   const normLabel=s=>String(s||'').match(/^(XXXL|XXL|XL|XS|S|M|L)(?:\(|（|$)/u)?.[1]??String(s||'').trim();
-  const inputReady=checked.length===3&&checked.every(x=>typeof x==='boolean')&&rows.length===sizeOrder.length&&
-    rows.every((r,i)=>normLabel(r.label)===sizeOrder[i]&&r.row===String(i)&&r.values.length===cols.length&&
+  const inputReady=checked.length===cols.length&&checked.every(x=>typeof x==='boolean')&&rows.length===sizeOrder.length&&
+    rows.every((r,i)=>normLabel(r.label)===sizeOrder[i]&&r.row===String(i)&&r.values.length===domCols.length&&
       r.values.every((inputs,j)=>inputs.length===(checked[j]?2:1)&&inputs.every(v=>typeof v==='string')));
   if(mode==='ready')return inputReady&&(!expectedChecks||checked.every((value,i)=>value===expectedChecks[i]));
   return {
     challenge,
     opened:true,
     inputReady,
+    domCols,
     checked,
     rows,
     saveReady:footer.length===1&&btn.innerText.trim()==='保存'&&btn.type==='button'&&!btn.disabled,
@@ -114,13 +135,14 @@ export async function applyUniversalSizeChart({p,task,assertScope=async()=>{},si
   }
 
   let s=await readGuard();
-  for(let k=0;k<cols.length;k++){
+  const domCols=Array.isArray(s.domCols)&&s.domCols.length===cols.length?s.domCols:cols;
+  for(let k=0;k<domCols.length;k++){
     if(s.checked[k]!==desired[k]){
       if(s.rows.some(r=>r.values[k].some(x=>x!=='')))throw err('SIZE_RANGE_CHANGE_WOULD_REPLACE_VALUE');
       const next=s.checked.slice();
       next[k]=desired[k];
       await assertScope();
-      await p.click('loc=css:'+D+' th[label="'+cols[k]+'"] label.range-checkbox',{label:'切换尺码区间:'+cols[k],timeout:3500});
+      await p.click('loc=css:'+D+' th[label="'+domCols[k]+'"] label.range-checkbox',{label:'切换尺码区间:'+domCols[k],timeout:3500});
       s=await readGuard(next);
     }
   }
@@ -135,12 +157,12 @@ export async function applyUniversalSizeChart({p,task,assertScope=async()=>{},si
 
   await assertScope();
   for(const b of blanks){
-    const q='loc=css:'+D+' td[label="'+cols[b.col]+'"][data-next-table-row="'+b.i+'"] input:not([type=hidden]) >> nth='+b.n;
+    const q='loc=css:'+D+' td[label="'+domCols[b.col]+'"][data-next-table-row="'+b.i+'"] input:not([type=hidden]) >> nth='+b.n;
     await p.fill(q,String(b.value));
   }
   const last=blanks.at(-1);
   if(last){
-    await p.press('loc=css:'+D+' td[label="'+cols[last.col]+'"][data-next-table-row="'+last.i+'"] input:not([type=hidden]) >> nth='+last.n,'Tab');
+    await p.press('loc=css:'+D+' td[label="'+domCols[last.col]+'"][data-next-table-row="'+last.i+'"] input:not([type=hidden]) >> nth='+last.n,'Tab');
   }
 
   await assertScope();
@@ -154,11 +176,11 @@ export async function applyUniversalSizeChart({p,task,assertScope=async()=>{},si
     if(remaining.length>0){
       await assertScope();
       for(const b of remaining){
-        const q='loc=css:'+D+' td[label="'+cols[b.col]+'"][data-next-table-row="'+b.i+'"] input:not([type=hidden]) >> nth='+b.n;
+        const q='loc=css:'+D+' td[label="'+domCols[b.col]+'"][data-next-table-row="'+b.i+'"] input:not([type=hidden]) >> nth='+b.n;
         await p.fill(q,String(b.value));
       }
       const retryLast=remaining.at(-1);
-      await p.press('loc=css:'+D+' td[label="'+cols[retryLast.col]+'"][data-next-table-row="'+retryLast.i+'"] input:not([type=hidden]) >> nth='+retryLast.n,'Tab');
+      await p.press('loc=css:'+D+' td[label="'+domCols[retryLast.col]+'"][data-next-table-row="'+retryLast.i+'"] input:not([type=hidden]) >> nth='+retryLast.n,'Tab');
       await assertScope();
       done=await readGuard(desired);
     }

@@ -1,5 +1,6 @@
 import {POLICY,GateError,requireGate,blank,skuKey,validateInventory} from './v3-core.mjs';
 import {COMBO_TRIAL_CAPTURE_MODE,validateComboTrialInventory} from './v3-erp-combo-stock.mjs';
+import {buildFieldMapFromSchema} from './v3-category-schema.mjs';
 
 // UI ground truth: live-v3-20261202/{bra-form-dom,sku-one-row-dom}.json.
 // No private application stores, business endpoints, submit, or save operations.
@@ -40,6 +41,31 @@ export const EXTENDED_BRA_FIELDS=Object.freeze({
   cupStructureType:{fieldId:'p-576592712',kind:'select'},
   cupOuterMaterial:{fieldId:'p-1627863',kind:'select'}
 });
+export const OBSERVED_PANTY_FIELDS=Object.freeze({
+  mall:{fieldId:'p-148380063',kind:'select'},
+  season:{fieldId:'p-8560225',kind:'select'},
+  waistType:{fieldId:'p-20677',kind:'select'},
+  pantyStyle:{fieldId:'p-20608',kind:'select'},
+  pattern:{fieldId:'p-20603',kind:'select'},
+  applicableGender:{fieldId:'p-24477',kind:'select'},
+  fabric:{fieldId:'p-20021',kind:'select'},
+  crotchMaterial:{fieldId:'p-122276390',kind:'select'},
+  detail:{fieldId:'p-122216588',kind:'multi'},
+  functions:{fieldId:'p-20019',kind:'multi'},
+  packCount:{fieldId:'p-166332348',kind:'select'},
+  tagPrice:{fieldId:'p-344943689',kind:'input',numeric:true,maxUnits:10},
+  antibacterial:{fieldId:'p-575026400',kind:'select'},
+  seamProcess:{fieldId:'p-575156751',kind:'select'},
+  waistDesign:{fieldId:'p-575157157',kind:'select'},
+  cuffDesign:{fieldId:'p-575402808',kind:'select'},
+  series:{fieldId:'p-575157155',kind:'input'}
+});
+export function fieldMapForCategory(leafId,categorySchema=null){
+  const baseMap=String(leafId)==='201774302'
+    ?{...OBSERVED_PANTY_FIELDS}
+    :{...OBSERVED_BRA_FIELDS,...EXTENDED_BRA_FIELDS};
+  return buildFieldMapFromSchema(leafId,categorySchema,baseMap);
+}
 export const OBSERVED_SKU_UI=Object.freeze({
   wrapper:'#sell-field-sku',
   headers:'.sell-sku-thead .sell-sku-head-cell',
@@ -48,7 +74,7 @@ export const OBSERVED_SKU_UI=Object.freeze({
   colorInputs:'#sell-field-saleProp input[placeholder="主色(必选)"]',
   sizeInputs:'#sell-field-saleProp input[placeholder="请选择尺码"]',
   colorAdd:'.sell-color-item-container button.add',sizeAdd:'.size-option-add-btn',
-  columns:{color:['颜色分类'],size:['尺码'],price:['价格（元）'],qty:['数量'],code:['商家编码']}
+  columns:{color:['颜色分类','颜色'],size:['尺码'],price:['价格（元）'],qty:['数量'],code:['商家编码']}
 });
 const text=v=>String(v??'').trim();
 const css=s=>'loc=css:'+s;
@@ -817,8 +843,13 @@ async function ensureSkuGridImpl(page,b,profile={},ctx={}){
 export function normalizeSkuGrid(raw,ui=OBSERVED_SKU_UI){
   requireGate(raw?.headers?.length&&Array.isArray(raw.rows),'SKU_GRID_MISSING');
   const columns={};
+  const skuCellIdHints={qty:/-skuStock$/u,price:/-skuPrice$/u,code:/-skuOuterId$/u};
   for(const [key,names] of Object.entries(ui.columns)){
-    const found=raw.headers.map((h,i)=>names.includes(text(h))?i:-1).filter(i=>i>=0);
+    let found=raw.headers.map((h,i)=>names.includes(text(h))?i:-1).filter(i=>i>=0);
+    if(found.length>1&&skuCellIdHints[key]&&Array.isArray(raw.rows[0])){
+      const narrowed=found.filter(i=>skuCellIdHints[key].test(String(raw.rows[0][i]?.id||'')));
+      if(narrowed.length===1)found=narrowed;
+    }
     requireGate(found.length===1,'SKU_HEADER_CHANGED',[key,raw.headers]);columns[key]=found[0];
   }
   if(raw.page){

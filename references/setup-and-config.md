@@ -8,7 +8,7 @@
   - 千牛卖家工作台 / 发布页（`sell.publish.tmall.com`）与素材中心（`qn.taobao.com`）
   - 聚水潭 ERP（`ww.erp321.com`）
 - **飞书 CLI（可选）**：`v3-listing-cli.mjs` 本身只读取 `listing-params.json` 中的 `feishuRecord`；若由 Agent 自动从飞书拉取资料写入 `listing-params.json`，需先配好 `lark-cli`。
-- **当前适用范围**：开箱即用适配**天猫文胸类目（`leafId: 50008881`）**与 **`packMode: "single"`（单件）**；`packMode: "combo"` 需在调用 `readUnifiedErpStock` 时注入 `comboReader` / `subWarehouseRawReader`。
+- **内置适配范围**：开箱即用适配**12 个天猫内衣/家居服末级类目**（`config/category-schemas/*.json`）以及 **`packMode: "single"`（单件）** 与 **`packMode: "combo"`（组合装，支持「组合装商品及库存」优先 + 「商品库存（分仓）」自动回退）**。
 
 ## 2. 复制并填写配置文件
 
@@ -17,8 +17,8 @@
 1. **店铺档案**（`config/store-profile.json`，复制自 `config/store-profile.example.json`）：
    - `store`：千牛店铺完整名称。
    - `brand` & `storeDefaults.brand`：品牌下拉选项名称。
-   - `category`：类目名与叶子类目 `id`（默认文胸 `50008881`）。
-   - `erp.warehouse` & `erp.warehouseSuffix`：聚水潭分仓页面中的仓储主体名及后缀（如 `（本仓）`）。
+   - `category`：默认类目名与叶子类目 `id`（默认文胸 `50008881`，实际运行会按品名自动匹配 12 类目 Schema）。
+   - `erp.warehouse` & `erp.warehouseSuffix`：聚水潭分仓页面中的仓储主体名及后缀（如 `（本仓）`）；在「组合装商品及库存」页会自动核验对应本仓 ID。
    - `feishu`：仅当使用飞书自动拉取时填写 `profile`、`base`、`table`、`archiveTable`、`view` 和各字段 `fld*` ID；**无飞书权限或改用本地表格时直接设为 `null`**（`validate-config.mjs` 与引擎均原生支持 `feishu: null`）。
    - `imageRoots`：本地图包根目录数组。
    - `storeDefaults.requiredBraDefaults`：必填 `*` 属性在无法从数据源匹配时的兜底默认值。
@@ -29,11 +29,12 @@
 
 3. **单次试填参数**（`config/listing-params.json`，复制自 `config/listing-params.example.json`）：
    - `qianniuStyle`：千牛商家编码/款号。
-   - `erpQueryStyle`：ERP 查询款号（单件通常同 `qianniuStyle`）。
-   - `packMode`：默认 `"single"`。
-   - `primaryPackDir` & `parentStyleDir`：本款图包目录与上级款号目录。
+   - `erpQueryStyle`：ERP 查询款号（通常同 `qianniuStyle`；组合装搜索原款号时会自动兼容 `SS1001` / `ZHS1001` / `S1001-2` 等常见组合装别名）。
+   - `packMode`：`"single"`（单件）或 `"combo"`（组合装）。
+   - `packCount`（可选，组合装专用）：指定组合套件数（如 `2` 表示只保留 2 套/2 条组合装 SKU，过滤其他套件数）。
+   - `primaryPackDir` & `parentStyleDir`：本款图包目录与同款上级目录（`parentStyleDir` 严禁指向品类大目录）。
    - `feishuRecord`：款号结构化信息对象（支持飞书主表嵌套 `extracted`/`AI上架资料提取.输出结果`，或归档表中文键如 `款号`、`×产品名`、`×材质`、`×尺码`、`卖点`、`零售价`）。
-   - `imagePackSizeData`：若飞书无尺码明细，填入从图包尺码图提取的 `rows`（字段为 `size`、`cup`、`underbustCm`，可选 `upperBustRange` / `diffRange`）。
+   - `imagePackSizeData`：若飞书无尺码明细，填入从图包尺码图提取的 `rows`（字段为 `size`、`cup`、`underbustCm` 或 `heightRange` / `weightRange` / `waistRange` / `bustRange`）。
 
 ## 2.5 图包目录与命名约定
 
@@ -42,11 +43,11 @@
 node scripts/probe-pack.mjs --dir "D:\REPLACE_WITH_IMAGE_PACK_ROOT\ST001"
 ```
 
-`v3-asset-resolver.mjs` 按以下顺序扫描 `primaryPackDir`（并支持向 `parentStyleDir` 同级子包兜底透明底/白底/洗水唛），也可通过 `overrides` 显式覆盖：
+`v3-asset-resolver.mjs` 按以下顺序扫描 `primaryPackDir`（并支持向同款 `parentStyleDir` 同级子包兜底透明底/白底/洗水唛），也可通过 `overrides` 显式覆盖：
 - **1:1 主图（最多 5 张）**：`主图/改`、`主图1/800`、`主图/800`、`800`、`主图1`、`主图`（文件名支持 `1..5` 或 `主图1..主图5`；可用 `overrides.main11Files` 显式指定）。
-- **3:4 竖版主图（0–5 张）**：`主图1/3.4`、`主图/3.4`、`主图1/3-4`、`主图/3-4`、`3.4`、`主图1`、`主图/改`、`主图`（可用 `overrides.main34Files` 显式指定）。
+- **3:4 竖版主图（0–5 张）**：`主图1/3.4`、`主图/3.4`、`主图1/3-4`、`主图/3-4`、`3.4`、`主图/750`、`主图1/750`、`750`（按 3:4 宽高比校验）、`主图1`、`主图/改`、`主图`（可用 `overrides.main34Files` 显式指定）。
 - **SKU 颜色图**：`颜色图/`、`sku/`、`SKU/` 下按 `<颜色名>.<ext>` 命名（无颜色命名时必须在 `overrides.colorFiles` 显式映射）。
-- **详情页长图**：`改/images`、`images`、`详情页`、`详情`、`宝贝详情`（按末尾数字排序，超长图自动切分；可用 `overrides.detailFiles` 显式指定）。
+- **详情页长图**：`改/images`、`images`、`详情页`、`详情`、`宝贝详情`、`790`、`750`（按末尾数字排序，超长图自动切分；可用 `overrides.detailFiles` 显式指定）。
 
 ## 2.6 本地表格转参（无飞书场景）
 
@@ -63,7 +64,7 @@ node scripts/sheet-to-params.mjs --input config/local-sheet.csv --style ST001 --
 
 ```powershell
 # 仅校验店铺档案与规则
-pwsh -File scripts/run-listing.ps1 -ValidateOnly
+powershell -NoProfile -File scripts/run-listing.ps1 -ValidateOnly
 
 # 连同单次试填参数一并校验（会检查图包目录是否存在）
 node scripts/validate-config.mjs --params config/listing-params.json

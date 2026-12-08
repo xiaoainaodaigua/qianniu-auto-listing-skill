@@ -1,5 +1,7 @@
 config/store-profile.json
 config/rules.json
 config/listing-params.json
+config/local-sheet.csv
 runtime/
 *.local.json
+.DS_Store

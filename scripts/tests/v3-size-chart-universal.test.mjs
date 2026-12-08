@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyUniversalSizeChart} from '../v3-size-chart-universal.mjs';
+import {applyUniversalSizeChart,validateUniversalSizeChart} from '../v3-size-chart-universal.mjs';
 
 test('applyUniversalSizeChart retries remaining blank cells once before throwing SIZE_DRAWER_READBACK_MISMATCH',async()=>{
   const filledCells=new Map();
@@ -68,4 +68,31 @@ test('applyUniversalSizeChart retries remaining blank cells once before throwing
 
   assert.equal(res.saved,true);
   assert.equal(filledCells.get('0:0:1'),'91');
+});
+
+test('validateUniversalSizeChart supports generic values, panty, top, and legacy bra fields',()=>{
+  const generic=validateUniversalSizeChart({
+    status:'complete',
+    columns:['身高(cm)','体重(kg)','胸围(cm)'],
+    rangeFlags:[true,true,true],
+    rows:[{size:'M',values:[[155,163],[45,57.5],[82,88]]}],
+  });
+  assert.deepEqual(generic.cols,['身高(cm)','体重(kg)','胸围(cm)']);
+  assert.deepEqual(generic.expected[0].values,[[155,163],[45,57.5],[82,88]]);
+
+  const panty=validateUniversalSizeChart({
+    status:'complete',
+    columns:['身高(cm)','体重(kg)','腰围(cm)'],
+    rangeFlags:[true,true,true],
+    rows:[{size:'M',heightCm:[155,163],weightKg:[45,57.5],waistCm:[62,70]}],
+  });
+  assert.deepEqual(panty.expected[0].values,[[155,163],[45,57.5],[62,70]]);
+
+  const top=validateUniversalSizeChart({
+    status:'complete',
+    columns:['身高(cm)','体重(kg)','胸围(cm)'],
+    rangeFlags:[true,true,true],
+    rows:[{size:'M',heightCm:[155,163],weightKg:[45,57.5],bustCm:[82,88]}],
+  });
+  assert.deepEqual(top.expected[0].values,[[155,163],[45,57.5],[82,88]]);
 });

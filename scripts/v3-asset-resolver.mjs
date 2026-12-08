@@ -4,6 +4,15 @@ import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {styleKey,requireGate} from './v3-core.mjs';
 import {imageSize} from './v3-sources.mjs';
+import {parseStyleAliases} from './v3-category-schema.mjs';
+
+export const DEFAULT_BLACKLIST_DIRS=[
+  /^-{2,}不上架/u,
+  /^-{2,}临时文件/u,
+  /^psd模板$/iu,
+  /^清仓主图$/u,
+];
+export const UNFINISHED_DIR_RX=/^000-+未完成/u;
 
 const IMAGE_EXT=/\.(png|jpe?g|webp)$/i;
 const DEFAULT_IGNORE_RAW=[/^0U4A/i,/^IMG_/i,/^DSC/i,/^_MG_/i];
@@ -138,7 +147,6 @@ function resolveMain11(primaryPackDir,explicitFiles){
   if(Array.isArray(explicitFiles)&&explicitFiles.length){
     return explicitFiles.slice(0,5).map(rel=>path.isAbsolute(rel)?rel:path.join(primaryPackDir,rel));
   }
-  const byOrder=new Map();
   const candidateDirs=[
     path.join(primaryPackDir,'主图','改'),
     path.join(primaryPackDir,'改'),
@@ -149,20 +157,35 @@ function resolveMain11(primaryPackDir,explicitFiles){
     path.join(primaryPackDir,'主图1'),
     primaryPackDir,
   ];
-  for(const dir of candidateDirs){
+  const groups=new Map();
+  for(let dirRank=0;dirRank<candidateDirs.length;dirRank++){
+    const dir=candidateDirs[dirRank];
     for(const f of listImages(dir,{recursive:false})){
       const stem=path.basename(f,path.extname(f)).trim();
-      const m=stem.match(/^(?:主图)?([1-5])$/u);
+      if(/sku|合图|备用|详情/iu.test(stem))continue;
+      const m=stem.match(/^(主图模版|主图模板|主图[_-]?|)?([1-5])$/u);
       if(!m)continue;
-      const idx=Number(m[1]);
-      if(byOrder.has(idx))continue;
+      const prefix=m[1]||'';
+      const idx=Number(m[2]);
       const meta=inspectLocalImage(f);
-      if(Math.abs(meta.width/meta.height-1)<=0.03){
-        byOrder.set(idx,f);
-      }
+      if(Math.abs(meta.width/meta.height-1)>0.03)continue;
+      const gk=`${dir}::${prefix}`;
+      if(!groups.has(gk))groups.set(gk,{dirRank,prefix,byIdx:new Map()});
+      const g=groups.get(gk);
+      if(!g.byIdx.has(idx))g.byIdx.set(idx,f);
     }
   }
-  return [1,2,3,4,5].filter(i=>byOrder.has(i)).map(i=>byOrder.get(i));
+  if(!groups.size)return [];
+  const ranked=[...groups.values()].sort((a,b)=>{
+    const countDiff=b.byIdx.size-a.byIdx.size;
+    if(countDiff!==0)return countDiff;
+    const prefixScore=p=>(/模版|模板/.test(p)?30:p?20:10);
+    const pDiff=prefixScore(b.prefix)-prefixScore(a.prefix);
+    if(pDiff!==0)return pDiff;
+    return a.dirRank-b.dirRank;
+  });
+  const best=ranked[0];
+  return [1,2,3,4,5].filter(i=>best.byIdx.has(i)).map(i=>best.byIdx.get(i));
 }
 
 function resolveMain34(primaryPackDir,explicitFiles){
@@ -178,6 +201,9 @@ function resolveMain34(primaryPackDir,explicitFiles){
       path.join(primaryPackDir,'主图','3-4'),
       path.join(primaryPackDir,'3.4'),
       path.join(primaryPackDir,'主图1'),
+      path.join(primaryPackDir,'主图','750'),
+      path.join(primaryPackDir,'主图1','750'),
+      path.join(primaryPackDir,'750'),
     ],
     [path.join(primaryPackDir,'改'),primaryPackDir],
   ];
@@ -199,6 +225,36 @@ function resolveMain34(primaryPackDir,explicitFiles){
   return found.slice(0,5);
 }
 
+function buildStyleAliasSet(style,styleAliases=null){
+  const set=new Set([
+    ...parseStyleAliases(style||''),
+    ...parseStyleAliases(styleAliases||''),
+    styleKey(style||''),
+  ].map(s=>String(s||'').trim().toUpperCase()).filter(Boolean));
+  return set;
+}
+
+function segmentMatchesStyle(segment,aliasSet){
+  if(!segment||!aliasSet.size)return false;
+  const upper=segment.trim().toUpperCase();
+  const segAliases=parseStyleAliases(segment);
+  for(const a of aliasSet){
+    if(segAliases.includes(a))return true;
+    if(a.length>=3&&upper.includes(a))return true;
+  }
+  return false;
+}
+
+export function resolveSafeParentStyleDir({style,styleAliases=null,primaryPackDir,parentStyleDir=null}={}){
+  const candidate=parentStyleDir||path.dirname(primaryPackDir);
+  if(!candidate||!fs.existsSync(candidate))return null;
+  const base=path.basename(path.resolve(candidate));
+  if(/^\d{2,3}-{2,}/u.test(base))return null;
+  const aliasSet=buildStyleAliasSet(style,styleAliases);
+  if(!aliasSet.size)return null;
+  return segmentMatchesStyle(base,aliasSet)?candidate:null;
+}
+
 function resolveSkuColorImages({primaryPackDir,parentStyleDir,expectedColors,colorFiles}){
   if(colorFiles&&typeof colorFiles==='object'&&!Array.isArray(colorFiles)){
     const out=[];
@@ -209,10 +265,11 @@ function resolveSkuColorImages({primaryPackDir,parentStyleDir,expectedColors,col
       if(!fs.existsSync(p))throw new Error('SKU_COLOR_IMAGE_MISSING:'+p);
       out.push({color,path:p,provenance:'explicit'});
     }
-    return out;
+    return {resolved:out,missing:[]};
   }
-  const colorSubDirs=['颜色图','sku','SKU'];
+  const colorSubDirs=['颜色图','颜色','sku','SKU'];
   const primaryFiles=colorSubDirs.flatMap(sub=>listImages(path.join(primaryPackDir,sub),{recursive:false}));
+  const hintFiles=[...listImages(primaryPackDir,{recursive:false}),...primaryFiles];
   const primaryByStem=new Map();
   const primaryByHash=new Map();
   for(const f of primaryFiles){
@@ -220,6 +277,16 @@ function resolveSkuColorImages({primaryPackDir,parentStyleDir,expectedColors,col
     primaryByStem.set(stem,f);
     primaryByHash.set(inspectLocalImage(f).sha256,f);
   }
+  const scorePackCandidate=(stem,expectedColor)=>{
+    const expPack=String(expectedColor||'').match(/(\d+)\s*(?:条|件|双)装/u)?.[1];
+    const candPack=stem.match(/(\d+)\s*(?:条|件|双)装/u)?.[1];
+    let s=0;
+    if(stem===expectedColor)s+=100;
+    if(expPack&&candPack===expPack)s+=60;
+    if(expPack&&candPack&&candPack!==expPack)s-=100;
+    if(/^sku$/i.test(stem))s-=50;
+    return s;
+  };
   // Build hash -> color map from sibling packs' color folders when filenames carry color names
   const siblingColorByHash=new Map();
   const siblingColorByName=new Map();
@@ -234,6 +301,7 @@ function resolveSkuColorImages({primaryPackDir,parentStyleDir,expectedColors,col
   }
 
   const out=[];
+  const missing=[];
   for(const color of expectedColors){
     if(primaryByStem.has(color)){
       out.push({color,path:primaryByStem.get(color),provenance:'primary'});
@@ -252,9 +320,25 @@ function resolveSkuColorImages({primaryPackDir,parentStyleDir,expectedColors,col
       out.push({color,path:siblingColorByName.get(color),provenance:'parent-fallback'});
       continue;
     }
-    throw new Error('SKU_COLOR_IMAGE_UNRESOLVED:'+color);
+    const expPack=String(color||'').match(/(\d+)\s*(?:条|件|双)装/u)?.[1];
+    if(expPack&&primaryFiles.length){
+      const scored=primaryFiles
+        .map(f=>({f,stem:path.basename(f,path.extname(f)).trim()}))
+        .map(x=>({...x,score:scorePackCandidate(x.stem,color)}))
+        .filter(x=>x.score>0)
+        .sort((a,b)=>b.score-a.score);
+      if(scored.length){
+        out.push({color,path:scored[0].f,provenance:'primary-pack-count-matched'});
+        continue;
+      }
+    }
+    const combinedHint=hintFiles.find(f=>{
+      const stem=path.basename(f,path.extname(f)).trim();
+      return /[+、,，]/u.test(stem)&&stem.includes(color);
+    });
+    missing.push({color,hint:combinedHint?path.basename(combinedHint):null});
   }
-  return out;
+  return {resolved:out,missing};
 }
 
 function resolveDetailFiles(primaryPackDir,explicitFiles){
@@ -267,6 +351,8 @@ function resolveDetailFiles(primaryPackDir,explicitFiles){
     path.join(primaryPackDir,'详情页'),
     path.join(primaryPackDir,'详情'),
     path.join(primaryPackDir,'宝贝详情'),
+    path.join(primaryPackDir,'790'),
+    path.join(primaryPackDir,'750'),
   ];
   for(const dir of dirs){
     const files=listImages(dir,{recursive:false});
@@ -285,6 +371,9 @@ function resolveDetailFiles(primaryPackDir,explicitFiles){
  * Read-only static preflight for local image pack and explicit overrides before opening browser spaces.
  */
 export function preflightStaticAssets({
+  style=null,
+  styleAliases=null,
+  allowStyleDirMismatch=false,
   primaryPackDir,
   main11Files=null,
   main34Files=null,
@@ -292,6 +381,14 @@ export function preflightStaticAssets({
   colorFiles=null,
 }={}){
   requireGate(typeof primaryPackDir==='string'&&fs.existsSync(primaryPackDir),'ASSET_PRIMARY_PACK_MISSING',[primaryPackDir]);
+  if(style&&!allowStyleDirMismatch){
+    const aliasSet=buildStyleAliasSet(style,styleAliases);
+    if(aliasSet.size){
+      const resolved=path.resolve(primaryPackDir);
+      const segs=[path.basename(resolved),path.basename(path.dirname(resolved))];
+      requireGate(segs.some(s=>segmentMatchesStyle(s,aliasSet)),'ASSET_STYLE_DIR_MISMATCH',[style,primaryPackDir]);
+    }
+  }
   const resolveExplicit=rel=>path.isAbsolute(rel)?rel:path.join(primaryPackDir,rel);
   if(Array.isArray(main11Files)&&main11Files.length){
     for(const rel of main11Files){
@@ -329,6 +426,7 @@ export function preflightStaticAssets({
  */
 export function resolveStyleAssets({
   style,
+  styleAliases=null,
   primaryPackDir,
   parentStyleDir=null,
   expectedColors=[],
@@ -347,7 +445,7 @@ export function resolveStyleAssets({
   requireGate(typeof stageDir==='string'&&stageDir.trim(),'ASSET_STAGE_DIR_REQUIRED');
   fs.mkdirSync(stageDir,{recursive:true});
 
-  const parentDir=parentStyleDir||path.dirname(primaryPackDir);
+  const parentDir=resolveSafeParentStyleDir({style,styleAliases,primaryPackDir,parentStyleDir});
   const allowFallback=storeDefaults?.assetFallback?.allowParentStyleFallback!==false;
   const ignoreRaw=compileIgnorePatterns(storeDefaults);
   const run6=runId.slice(0,6).toUpperCase();
@@ -391,9 +489,10 @@ export function resolveStyleAssets({
   provenance.main34=m34;
 
   // 3. sku color images
-  const skuList=resolveSkuColorImages({primaryPackDir,parentStyleDir:parentDir,expectedColors,colorFiles});
+  const {resolved:skuList,missing:missingSkuColors}=resolveSkuColorImages({primaryPackDir,parentStyleDir:parentDir,expectedColors,colorFiles});
   skuList.forEach((item,i)=>pushFile('sku',i+1,item.path,{color:item.color,sourceProvenance:item.provenance}));
   provenance.sku=skuList;
+  provenance.missingSkuColors=missingSkuColors;
 
   // 4. transparent & whiteBg (primary -> parent/sibling fallback)
   const trCandidates=findRoleCandidates({
@@ -503,6 +602,37 @@ export function resolveStyleAssets({
     ignoreRaw,
   }).map(x=>x.path);
 
+  const assetAudit={green:[],yellow:[],red:[]};
+  assetAudit.green.push({scope:'asset',key:'main11',label:'1:1 主图',value:m11.length,reason:'resolved-main11'});
+  if(m34.length){
+    assetAudit.green.push({scope:'asset',key:'main34',label:'3:4 主图',value:m34.length,reason:'resolved-main34'});
+  }else{
+    assetAudit.yellow.push({scope:'asset',key:'main34',label:'3:4 主图',value:0,reason:'missing-34-left-blank'});
+  }
+  for(const item of skuList){
+    if(item.provenance==='primary'||item.provenance==='explicit'||item.provenance==='primary-md5-matched'){
+      assetAudit.green.push({scope:'asset',key:`sku:${item.color}`,label:`SKU图(${item.color})`,value:path.basename(item.path),reason:item.provenance});
+    }else{
+      assetAudit.yellow.push({scope:'asset',key:`sku:${item.color}`,label:`SKU图(${item.color})`,value:path.basename(item.path),reason:item.provenance});
+    }
+  }
+  for(const item of missingSkuColors){
+    assetAudit.red.push({
+      scope:'asset',
+      key:`sku:${item.color}`,
+      label:`SKU图(${item.color})`,
+      value:null,
+      reason:'missing-sku-color-image-left-blank',
+      hint:item.hint||null,
+    });
+  }
+  if(!provenance.transparent){
+    assetAudit.yellow.push({scope:'asset',key:'transparent',label:'透明图',value:0,reason:'missing-transparent-left-blank'});
+  }
+  if(!provenance.whiteBg){
+    assetAudit.yellow.push({scope:'asset',key:'whiteBg',label:'白底图',value:0,reason:'missing-whiteBg-left-blank'});
+  }
+
   return {
     style:sk,
     runId,
@@ -523,10 +653,82 @@ export function resolveStyleAssets({
     splitSourceCount:splitJobs.length,
     certificateBinding,
     provenance,
+    assetAudit,
     sizeChartCandidates:{
       namedFiles:explicitSizeImgs,
       detailSourceFiles:rawDetails,
     },
     assets:staged,
+  };
+}
+
+/**
+ * Discover a style's image pack directory across messy V-drive roots.
+ * Does NOT blacklist 000---------未完成-------- (only lowers tie-breaker priority).
+ */
+export function discoverStylePackDir(imageRoots=[],styleOrAliases='',{categoryHint=null,blacklistDirs=DEFAULT_BLACKLIST_DIRS}={}){
+  const aliases=parseStyleAliases(styleOrAliases);
+  if(!aliases.length)return {matchedDir:null,parentStyleDir:null,tier:null,isUnfinished:false,alternates:[],audit:[]};
+  const aliasSet=new Set(aliases);
+  const candidates=[];
+
+  const scoreFolderName=(name)=>{
+    const upper=name.trim().toUpperCase();
+    if(aliasSet.has(upper))return {tier:1,score:100,matchedAlias:upper};
+    // Alias with suffix/brackets e.g. 8063通标, 0807#, 3009（L1009）
+    const folderAliases=parseStyleAliases(name);
+    for(const a of aliases){
+      if(folderAliases.includes(a)&&!/[+、,，]/u.test(name)){
+        return {tier:2,score:80,matchedAlias:a};
+      }
+    }
+    // Multi-style bundle folder e.g. 21310+21320+V1+...
+    if(/[+、,，\s]/u.test(name)){
+      for(const a of aliases){
+        if(folderAliases.includes(a))return {tier:3,score:60,matchedAlias:a};
+      }
+    }
+    return null;
+  };
+
+  for(const root of imageRoots){
+    if(!root||!fs.existsSync(root))continue;
+    const walk=(dir,depth,inUnfinished)=>{
+      let entries;
+      try{entries=fs.readdirSync(dir,{withFileTypes:true});}catch{return;}
+      for(const e of entries){
+        if(!e.isDirectory()||e.isSymbolicLink())continue;
+        if(blacklistDirs.some(rx=>rx.test(e.name)))continue;
+        const full=path.join(dir,e.name);
+        const nowUnfinished=inUnfinished||UNFINISHED_DIR_RX.test(e.name);
+        const hit=scoreFolderName(e.name);
+        if(hit){
+          let score=hit.score;
+          if(categoryHint&&full.includes(categoryHint))score+=15;
+          if(nowUnfinished)score-=10;
+          candidates.push({
+            path:full,
+            parentDir:dir,
+            tier:hit.tier,
+            score,
+            matchedAlias:hit.matchedAlias,
+            isUnfinished:nowUnfinished,
+          });
+        }
+        if(depth<2)walk(full,depth+1,nowUnfinished);
+      }
+    };
+    walk(root,0,UNFINISHED_DIR_RX.test(path.basename(root)));
+  }
+
+  candidates.sort((a,b)=>b.score-a.score||a.path.localeCompare(b.path));
+  const best=candidates[0]||null;
+  return {
+    matchedDir:best?.path||null,
+    parentStyleDir:best?.parentDir||null,
+    tier:best?.tier||null,
+    isUnfinished:!!best?.isUnfinished,
+    alternates:candidates.slice(1).map(c=>c.path),
+    audit:candidates,
   };
 }

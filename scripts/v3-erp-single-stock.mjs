@@ -372,7 +372,7 @@ export async function readSubWarehouseSingleStock(erpPage,{
 
   // Fill queryStyle and search
   await assertControl();
-  await erpPage.fill('loc=css:input[placeholder="款式编码"]',queryStyle);
+  await erpPage.fill('loc=css:span.goods-input-affix-wrapper > input[placeholder="款式编码"]',queryStyle);
   for(let i=0;i<10;i++){
     await wait(80);
     state=await evalInFrame(erpPage,frame.id,inspectSubWarehouseFrame,{warehouseName,queryStyle});
